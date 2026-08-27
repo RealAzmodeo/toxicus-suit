@@ -4,6 +4,7 @@ import ToxicusHandoffBar from '../../../packages/toxicus-core/components/Toxicus
 import ToxicusHandoffReceiver from '../../../packages/toxicus-core/components/ToxicusHandoffReceiver';
 import ToxicusPipelineActions from '../../../packages/toxicus-core/components/ToxicusPipelineActions';
 import ToxicusSegmentedSwitch from '../../../packages/toxicus-core/components/ToxicusSegmentedSwitch';
+import ToxicusErrorBoundary from '../../../packages/toxicus-core/components/ToxicusErrorBoundary';
 import BatchNamer from './components/BatchNamer';
 import SmartSorter from './components/SmartSorter';
 import MetadataVisorModal from './components/MetadataVisorModal';
@@ -159,57 +160,59 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="max-w-7xl mx-auto w-full p-6 flex-1 flex flex-col gap-6">
-        {/* Post-Process Pipeline Bar */}
-        {operationCompleted && (
-          <ToxicusPipelineActions
-            currentAppId="fileops"
-            folderPath={folderPath}
-            files={files.map(f => f.fileName || f.name)}
-            title="¡Operación Completada con Éxito!"
-            subtitle="Los archivos han sido renombrados u organizados. Puedes continuar el flujo con 1 clic."
-          />
-        )}
-
-        <div className="flex items-center justify-between">
-          <ToxicusSegmentedSwitch
-            options={[
-              { label: 'Batch Namer (Renombrado Masivo)', value: 'namer' },
-              { label: 'Smart Sorter (Clasificación Inteligente)', value: 'sorter' }
-            ]}
-            activeValue={activeTab}
-            onChange={setActiveTab}
-          />
-
-          <div className="text-xs font-mono text-[#787D6B]">
-            Archivos detectados: <span className="text-[#FAF6ED] font-bold">{files.length}</span>
-          </div>
-        </div>
-
-        <div className="flex-1">
-          {activeTab === 'namer' ? (
-            <BatchNamer
-              files={files}
-              directory={folderPath}
-              onSuccess={() => {
-                setOperationCompleted(true);
-                handleScan();
-              }}
-              showToast={showToast}
-              onInspectFile={(f) => setInspectingFile(f)}
-            />
-          ) : (
-            <SmartSorter
-              files={files}
-              directory={folderPath}
-              onSuccess={() => {
-                setOperationCompleted(true);
-                handleScan();
-              }}
-              showToast={showToast}
-              onInspectFile={(f) => setInspectingFile(f)}
+        <ToxicusErrorBoundary appName="Toxicus FileOps">
+          {/* Post-Process Pipeline Bar */}
+          {operationCompleted && (
+            <ToxicusPipelineActions
+              currentAppId="fileops"
+              folderPath={folderPath}
+              files={files.map(f => f.fileName || f.name)}
+              title="¡Operación Completada con Éxito!"
+              subtitle="Los archivos han sido renombrados u organizados. Puedes continuar el flujo con 1 clic."
             />
           )}
-        </div>
+
+          <div className="flex items-center justify-between">
+            <ToxicusSegmentedSwitch
+              options={[
+                { label: 'Batch Namer (Renombrado Masivo)', value: 'namer' },
+                { label: 'Smart Sorter (Clasificación Inteligente)', value: 'sorter' }
+              ]}
+              activeValue={activeTab}
+              onChange={setActiveTab}
+            />
+
+            <div className="text-xs font-mono text-[#787D6B]">
+              Archivos detectados: <span className="text-[#FAF6ED] font-bold">{files.length}</span>
+            </div>
+          </div>
+
+          <div className="flex-1">
+            {activeTab === 'namer' ? (
+              <BatchNamer
+                files={files}
+                directory={folderPath}
+                onSuccess={() => {
+                  setOperationCompleted(true);
+                  handleScan();
+                }}
+                showToast={showToast}
+                onInspectFile={(f) => setInspectingFile(f)}
+              />
+            ) : (
+              <SmartSorter
+                files={files}
+                directory={folderPath}
+                onSuccess={() => {
+                  setOperationCompleted(true);
+                  handleScan();
+                }}
+                showToast={showToast}
+                onInspectFile={(f) => setInspectingFile(f)}
+              />
+            )}
+          </div>
+        </ToxicusErrorBoundary>
       </main>
 
       {/* Deep Metadata Inspector Modal */}

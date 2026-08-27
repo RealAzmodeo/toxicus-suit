@@ -275,35 +275,40 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
   };
 
   // Filter images list
-  const allImages = scanResult ? scanResult.images : [];
+  const allImages = scanResult?.images || [];
   const filteredImages = allImages.filter(img => {
-    const matchesCategory = activeCategory === 'All' || img.category === activeCategory;
-    const matchesFormat = formatFilter === 'All' || img.format.toUpperCase() === formatFilter.toUpperCase();
+    if (!img) return false;
+    const cat = img.category || 'Photos';
+    const fmt = img.format || 'JPG';
+    const resTag = img.resolutionTag || 'Standard HD';
+
+    const matchesCategory = activeCategory === 'All' || cat === activeCategory;
+    const matchesFormat = formatFilter === 'All' || fmt.toUpperCase() === formatFilter.toUpperCase();
     
     let matchesResolution = true;
-    if (resolutionFilter === '4K') matchesResolution = img.resolutionTag === '4K UHD';
-    else if (resolutionFilter === 'FHD+') matchesResolution = ['4K UHD', '2K QHD', '1080p FHD'].includes(img.resolutionTag);
-    else if (resolutionFilter === 'HD+') matchesResolution = ['4K UHD', '2K QHD', '1080p FHD', '720p HD', 'Standard HD'].includes(img.resolutionTag);
-    else if (resolutionFilter === 'Low') matchesResolution = img.resolutionTag === 'Low-Res / Icon';
+    if (resolutionFilter === '4K') matchesResolution = resTag.includes('4K');
+    else if (resolutionFilter === 'FHD+') matchesResolution = ['4K UHD', '2K QHD', '1080p FHD'].some(t => resTag.includes(t));
+    else if (resolutionFilter === 'HD+') matchesResolution = ['4K UHD', '2K QHD', '1080p FHD', '720p HD', 'Standard HD'].some(t => resTag.includes(t));
+    else if (resolutionFilter === 'Low') matchesResolution = resTag.includes('Low-Res');
 
     const matchesSearch = !searchQuery.trim() || 
       (img.alt && img.alt.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (img.filename && img.filename.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      img.url.toLowerCase().includes(searchQuery.toLowerCase());
+      (img.url && img.url.toLowerCase().includes(searchQuery.toLowerCase()));
 
     return matchesCategory && matchesFormat && matchesResolution && matchesSearch;
   });
 
   const categories = [
     { id: 'All', label: 'Todas', count: allImages.length },
-    { id: 'Photos', label: 'Ilustraciones / Fotos HD', count: allImages.filter(i => i.category === 'Photos').length },
+    { id: 'Photos', label: 'Fotos / HD', count: allImages.filter(i => (i.category || 'Photos') === 'Photos').length },
     { id: 'Illustrations', label: 'Arte Digital', count: allImages.filter(i => i.category === 'Illustrations').length },
-    { id: 'Banners', label: 'Banners & Portadas', count: allImages.filter(i => i.category === 'Banners').length },
-    { id: 'Avatars', label: 'Avatares & Perfil', count: allImages.filter(i => i.category === 'Avatars').length },
+    { id: 'Banners', label: 'Banners', count: allImages.filter(i => i.category === 'Banners').length },
+    { id: 'Avatars', label: 'Avatares', count: allImages.filter(i => i.category === 'Avatars').length },
     { id: 'Icons', label: 'Iconos & SVG', count: allImages.filter(i => i.category === 'Icons').length }
   ];
 
-  const getCategoryColor = (cat) => {
+  const getCategoryColor = (cat = 'Photos') => {
     switch (cat) {
       case 'Photos': return 'bg-[#1A2F30] border-[#4B7D7E] text-[#7EC2C4]';
       case 'Illustrations': return 'bg-[#382A13] border-[#D99B26] text-[#F0D062]';
@@ -314,7 +319,8 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
     }
   };
 
-  const getResolutionColor = (resTag) => {
+  const getResolutionColor = (resTag = '') => {
+    if (!resTag) return 'bg-[#1A2016] text-[#787D6B] border border-[#2E3326]';
     if (resTag.includes('4K') || resTag.includes('2K')) return 'bg-[#382A13] text-[#F0D062] border border-[#D99B26]';
     if (resTag.includes('1080p') || resTag.includes('720p') || resTag.includes('Standard HD')) return 'bg-[#2E3A14] text-[#C2E26E] border border-[#7FA028]';
     return 'bg-[#1A2016] text-[#787D6B] border border-[#2E3326]';

@@ -33,13 +33,19 @@ export default function BatchNamer({ files, directory, onSuccess, showToast, onI
   };
 
   const resolveTokens = (pattern, file, index) => {
-    if (!pattern) return '';
+    if (!pattern || !file) return '';
     const meta = file.metadata || {};
     let res = pattern;
 
     // {date} -> YYYY-MM-DD
-    const fileDate = meta.dateTaken ? new Date(meta.dateTaken) : new Date(file.modified || Date.now());
-    const dateStr = fileDate.toISOString().split('T')[0];
+    let dateStr = new Date().toISOString().split('T')[0];
+    try {
+      const raw = meta.dateTaken || file.modified;
+      if (raw) {
+        const d = new Date(raw);
+        if (!isNaN(d.getTime())) dateStr = d.toISOString().split('T')[0];
+      }
+    } catch (e) {}
     res = res.replaceAll('{date}', dateStr);
 
     // {camera}

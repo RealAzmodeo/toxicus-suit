@@ -6,6 +6,7 @@ import {
 import ToxicusSegmentedSwitch from '../../../packages/toxicus-core/components/ToxicusSegmentedSwitch';
 import ToxicusBadge from '../../../packages/toxicus-core/components/ToxicusBadge';
 import ToxicusHandoffBar from '../../../packages/toxicus-core/components/ToxicusHandoffBar';
+import ToxicusErrorBoundary from '../../../packages/toxicus-core/components/ToxicusErrorBoundary';
 import PdfViewerEditor from './components/pdf/PdfViewerEditor';
 import PdfToolsHub from './components/pdf/PdfToolsHub';
 
@@ -205,32 +206,34 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="max-w-7xl mx-auto w-full p-6 flex-1 flex flex-col">
-        {viewMode === 'viewer' ? (
-          <div className="h-[calc(100vh-210px)] overflow-hidden flex flex-col bg-[#181B14] border border-[#2E3326] rounded-2xl shadow-xl">
-            <PdfViewerEditor
-              pdfSource={customPdfBuffer}
-              fileName={customPdfName || (selectedFile?.fileName || selectedFile?.name || 'documento.pdf')}
-              filePath={selectedFile?.absolutePath}
-              onReloadFile={() => handleScan()}
-              onNotification={showToast}
-            />
-          </div>
-        ) : (
-          <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
-            <PdfToolsHub
-              files={pdfFiles}
-              currentDir={folderPath}
-              onReloadFiles={() => handleScan()}
-              onOpenInViewer={(bytes, name, path) => {
-                setCustomPdfBuffer(bytes);
-                setCustomPdfName(name);
-                setSelectedFile(path ? { name, absolutePath: path } : null);
-                setViewMode('viewer');
-                showToast(`Abierto en el visor: ${name}`);
-              }}
-            />
-          </div>
-        )}
+        <ToxicusErrorBoundary appName="Toxicus PDF Studio">
+          {viewMode === 'viewer' ? (
+            <div className="h-[calc(100vh-210px)] overflow-hidden flex flex-col bg-[#181B14] border border-[#2E3326] rounded-2xl shadow-xl">
+              <PdfViewerEditor
+                pdfSource={customPdfBuffer}
+                fileName={customPdfName || (selectedFile?.fileName || selectedFile?.name || 'documento.pdf')}
+                filePath={selectedFile?.absolutePath}
+                onReloadFile={() => handleScan()}
+                onNotification={showToast}
+              />
+            </div>
+          ) : (
+            <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
+              <PdfToolsHub
+                files={pdfFiles}
+                currentDir={folderPath}
+                onReloadFiles={() => handleScan()}
+                onOpenInViewer={(bytes, name, path) => {
+                  setCustomPdfBuffer(bytes);
+                  setCustomPdfName(name);
+                  setSelectedFile(path ? { name, absolutePath: path } : null);
+                  setViewMode('viewer');
+                  showToast(`Abierto en el visor: ${name}`);
+                }}
+              />
+            </div>
+          )}
+        </ToxicusErrorBoundary>
       </main>
     </div>
   );

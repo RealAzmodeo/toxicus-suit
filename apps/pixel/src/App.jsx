@@ -11,6 +11,7 @@ import ToxicusBadge from '../../../packages/toxicus-core/components/ToxicusBadge
 import ToxicusHandoffBar from '../../../packages/toxicus-core/components/ToxicusHandoffBar';
 import ToxicusHandoffReceiver from '../../../packages/toxicus-core/components/ToxicusHandoffReceiver';
 import ToxicusPipelineActions from '../../../packages/toxicus-core/components/ToxicusPipelineActions';
+import ToxicusErrorBoundary from '../../../packages/toxicus-core/components/ToxicusErrorBoundary';
 import ImageCompareModal from './components/ImageCompareModal';
 import NineSliceModal from './components/NineSliceModal';
 import ImageOverrideModal from './components/ImageOverrideModal';
@@ -321,7 +322,8 @@ export default function App() {
       )}
 
       {/* Main Workspace */}
-      <main className="max-w-7xl mx-auto w-full p-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <ToxicusErrorBoundary appName="Toxicus Pixel">
+        <main className="max-w-7xl mx-auto w-full p-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Controls & Profiles (5 cols) */}
         <div className="lg:col-span-5 space-y-4 bg-[#181B14] border border-[#2E3326] p-5 rounded-2xl shadow-xl h-fit">
           <div className="flex items-center justify-between pb-3 border-b border-[#2E3326]">
@@ -548,6 +550,7 @@ export default function App() {
           </div>
         </div>
       </main>
+      </ToxicusErrorBoundary>
 
       {/* Modals */}
       {compareModalData && (

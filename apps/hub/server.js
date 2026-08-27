@@ -3,16 +3,32 @@ import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { exec } from 'child_process';
+import { fileURLToPath } from 'url';
+import { exec, spawn } from 'child_process';
 import { scanDirectorySafe } from '../../packages/toxicus-core/fsUtils.js';
 import { getHistory, undoHistoryRecord, readJsonFile, writeJsonFile, HISTORY_FILE, PRESETS_FILE } from '../../packages/toxicus-core/historyManager.js';
 import { readBrainData, indexArticleToBrain, saveBrainNotes, deleteBrainArticle, searchBrain } from '../../packages/toxicus-core/brainManager.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '../../');
 
 const app = express();
 const PORT = 3010; // Backend port for Hub
 
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
+
+// Active process tracker for spawned apps
+const appProcesses = {};
+
+const APPS_META = {
+  fileops: { name: 'Toxicus FileOps', dir: 'apps/fileops', port: 3001, backendPort: 3011 },
+  pixel: { name: 'Toxicus Pixel', dir: 'apps/pixel', port: 3002, backendPort: 3012 },
+  pdf: { name: 'Toxicus PDF Studio', dir: 'apps/pdf-studio', port: 3003, backendPort: 3013 },
+  harvester: { name: 'Toxicus Harvester', dir: 'apps/harvester', port: 3004, backendPort: 3014 },
+  'clean-ai': { name: 'Toxicus Clean AI', dir: 'apps/clean-ai', port: 3005, backendPort: 3015 }
+};
 
 // Stream Local File Preview
 app.get('/api/view-image', (req, res) => {
@@ -70,6 +86,63 @@ app.get('/api/scan', async (req, res) => {
     const files = await scanDirectorySafe(resolved, resolved, req.query.recursive !== 'false');
     res.json({ directory: resolved, files });
   } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Process Management & Live Status for Apps
+app.get('/api/apps/status', async (req, res) => {
+  const statusMap = {};
+
+  for (const [id, meta] of Object.entries(APPS_META)) {
+    let isOnline = false;
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 400);
+      const pingRes = await fetch(`http://localhost:${meta.backendPort}/api/history`, { signal: controller.signal })
+        .catch(() => fetch(`http://localhost:${meta.backendPort}/api/web-harvest/session-status`, { signal: controller.signal }));
+      clearTimeout(timeoutId);
+      if (pingRes && (pingRes.ok || pingRes.status < 500)) isOnline = true;
+    } catch (e) {
+      isOnline = false;
+    }
+
+    statusMap[id] = {
+      ...meta,
+      online: isOnline || !!appProcesses[id]
+    };
+  }
+
+  res.json(statusMap);
+});
+
+// Launch / Start an App process from Hub
+app.post('/api/apps/start/:id', (req, res) => {
+  const id = req.params.id;
+  const meta = APPS_META[id];
+  if (!meta) return res.status(404).json({ error: 'App not found' });
+
+  const appDir = path.resolve(ROOT_DIR, meta.dir);
+  const batPath = path.join(appDir, 'run.bat');
+
+  try {
+    if (fs.existsSync(batPath)) {
+      exec(`cmd.exe /c start "" "${batPath}"`, { cwd: appDir }, (err) => {
+        if (err) console.error(`[Toxicus Hub] Error launching ${meta.name}:`, err.message);
+      });
+    } else {
+      const serverProc = spawn('node', ['server.js'], { cwd: appDir, shell: true, detached: true, stdio: 'ignore' });
+      serverProc.on('error', (err) => console.error(`[Toxicus Hub] Node error on ${meta.name}:`, err));
+      serverProc.unref();
+
+      const viteProc = spawn('npx', ['vite', '--port', String(meta.port)], { cwd: appDir, shell: true, detached: true, stdio: 'ignore' });
+      viteProc.on('error', (err) => console.error(`[Toxicus Hub] Vite error on ${meta.name}:`, err));
+      viteProc.unref();
+    }
+    appProcesses[id] = true;
+    res.json({ success: true, message: `${meta.name} iniciando en puerto ${meta.port}` });
+  } catch (err) {
+    console.error(`[Toxicus Hub] Error starting ${id}:`, err);
     res.status(500).json({ error: err.message });
   }
 });

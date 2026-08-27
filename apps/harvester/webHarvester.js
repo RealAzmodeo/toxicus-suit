@@ -3,7 +3,6 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { URL } from 'url';
-import { execSync } from 'child_process';
 
 // Default session directory for persistent logins (Instagram, Pinterest, ArtStation, Twitter/X, Patreon, etc.)
 const BROWSER_SESSION_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'toxicus-browser-session');
@@ -70,7 +69,7 @@ export function findBrowserExecutable() {
   return null;
 }
 
-export async function openBrowserSession(targetUrl = 'https://www.google.com') {
+export async function openBrowserSession(targetUrl = 'https://www.instagram.com/accounts/login/') {
   if (activeBrowserSession && activeBrowserSession.isConnected()) {
     try {
       const pages = await activeBrowserSession.pages();
@@ -127,7 +126,182 @@ export async function openBrowserSession(targetUrl = 'https://www.google.com') {
 }
 
 /**
- * Universal Scraper for Any Webpage (Images, Documents, Media, Article Text)
+ * Clean unique media key from Instagram CDN url
+ */
+export function getInstagramMediaKey(url) {
+  if (!url) return '';
+  try {
+    const clean = url.split('?')[0];
+    const match = clean.match(/\/([0-9]+_[0-9]+_[0-9]+_[a-z0-9_]+\.(jpg|jpeg|png|webp|avif))/i) || 
+                  clean.match(/\/([^\/?#]+\.(jpg|jpeg|png|webp|avif))/i);
+    if (match) return match[1];
+    return clean;
+  } catch (e) {
+    return url;
+  }
+}
+
+/**
+ * Upgrade Instagram thumbnail URL to full-resolution uncropped version
+ */
+export function upgradeThumbnailToFullRes(url) {
+  if (!url) return '';
+  let clean = url;
+  clean = clean.replace(/\/s\d+x\d+\//g, '/');
+  clean = clean.replace(/\/c\d+\.\d+\.\d+\.\d+\//g, '/');
+  clean = clean.replace(/\/p\d+x\d+\//g, '/');
+  return clean;
+}
+
+/**
+ * Classify Image metadata and resolution
+ */
+export function classifyImage({ width = 0, height = 0, format = 'JPG', alt = '', isPostMedia = false }) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  const fmt = (format || 'JPG').toUpperCase();
+  const altLower = (alt || '').toLowerCase();
+
+  let category = 'Photos';
+  if (fmt === 'SVG' || (w > 0 && w <= 128 && h > 0 && h <= 128)) {
+    category = 'Icons';
+  } else if (altLower.includes('avatar') || altLower.includes('profile') || (w > 0 && h > 0 && Math.abs(w - h) < 30 && w <= 400)) {
+    category = 'Avatars';
+  } else if (w > 0 && h > 0 && w / h >= 2.2) {
+    category = 'Banners';
+  } else if (fmt === 'PNG' || fmt === 'WEBP' || altLower.includes('art') || altLower.includes('draw') || altLower.includes('illustration')) {
+    category = 'Illustrations';
+  } else if (isPostMedia || w >= 400 || h >= 400) {
+    category = 'Photos';
+  }
+
+  let resolutionTag = 'Standard HD';
+  if (w >= 3840 || h >= 2160) resolutionTag = '4K UHD';
+  else if (w >= 2560 || h >= 1440) resolutionTag = '2K QHD';
+  else if (w >= 1920 || h >= 1080) resolutionTag = '1080p FHD';
+  else if (w >= 1280 || h >= 720) resolutionTag = '720p HD';
+  else if (w > 0 && w < 300) resolutionTag = 'Low-Res / Icon';
+
+  let aspectRatio = '1:1 (Square)';
+  if (w > 0 && h > 0) {
+    const ratio = w / h;
+    if (Math.abs(ratio - 1) < 0.15) aspectRatio = '1:1 (Square)';
+    else if (Math.abs(ratio - (16 / 9)) < 0.2) aspectRatio = '16:9 (Widescreen)';
+    else if (Math.abs(ratio - (4 / 3)) < 0.15) aspectRatio = '4:3 (Standard)';
+    else if (Math.abs(ratio - (9 / 16)) < 0.2) aspectRatio = '9:16 (Vertical)';
+    else if (Math.abs(ratio - (2 / 3)) < 0.2) aspectRatio = '2:3 (Portrait)';
+    else aspectRatio = `${ratio.toFixed(2)}:1`;
+  }
+
+  return { category, resolutionTag, aspectRatio };
+}
+
+/**
+ * Extract isolated master post media and click through carousel slides
+ */
+async function extractIsolatedPostMedia(page) {
+  const slideImages = [];
+  const seenSlideKeys = new Set();
+
+  await page.waitForSelector('article img, div._aagv img, img[style*="object-fit"], img', { timeout: 8000 }).catch(() => {});
+  await new Promise(r => setTimeout(r, 600));
+
+  const grabCurrentSlideMedia = async () => {
+    const images = await page.evaluate(() => {
+      const results = [];
+      
+      // Select genuine post media only
+      const allMediaDivs = document.querySelectorAll('article img, div._aagv img, ul li div._aagv img, img[style*="object-fit"]');
+      allMediaDivs.forEach((img) => {
+        const src = img.currentSrc || img.src;
+        if (!src) return;
+        if (src.includes('150x150') || src.includes('profile_pic') || src.includes('s206x206')) return;
+
+        const srcset = img.srcset || img.getAttribute('srcset');
+        let bestUrl = src;
+        let bestWidth = img.naturalWidth || img.clientWidth || 0;
+        let bestHeight = img.naturalHeight || img.clientHeight || 0;
+
+        if (srcset) {
+          try {
+            const candidates = srcset.split(',').map(s => {
+              const seg = s.trim().split(/\s+/);
+              return { url: seg[0], w: seg[1] ? parseInt(seg[1]) : 0 };
+            });
+            candidates.sort((a, b) => b.w - a.w);
+            if (candidates[0] && candidates[0].url) {
+              bestUrl = candidates[0].url;
+              if (candidates[0].w > bestWidth) {
+                bestWidth = candidates[0].w;
+                bestHeight = candidates[0].w;
+              }
+            }
+          } catch (e) {}
+        }
+
+        if (bestWidth < 600 && src.includes('scontent')) {
+          bestWidth = 1440;
+          bestHeight = 1440;
+        }
+
+        // Format detection
+        let format = 'JPG';
+        if (src.includes('.webp') || src.includes('format=webp')) format = 'WEBP';
+        else if (src.includes('.png')) format = 'PNG';
+        else if (src.includes('.avif')) format = 'AVIF';
+
+        results.push({
+          url: bestUrl,
+          width: bestWidth,
+          height: bestHeight,
+          format,
+          alt: img.alt || ''
+        });
+      });
+
+      return results;
+    });
+
+    for (const item of images) {
+      const key = getInstagramMediaKey(item.url);
+      if (!seenSlideKeys.has(key)) {
+        seenSlideKeys.add(key);
+        slideImages.push(item);
+      }
+    }
+  };
+
+  // Grab initial slide
+  await grabCurrentSlideMedia();
+
+  // Navigate through carousel slides
+  let clicks = 0;
+  const maxSlides = 20;
+
+  while (clicks < maxSlides) {
+    const nextBtn = await page.$(
+      'button[aria-label="Next"], button[aria-label="Siguiente"], button[aria-label="Next photo"], button._af3w, div[role="button"][aria-label="Next"], div[role="button"][aria-label="Siguiente"], .slick-next, .swiper-button-next'
+    );
+
+    if (nextBtn) {
+      try {
+        await nextBtn.click();
+        await new Promise(r => setTimeout(r, 650));
+        await grabCurrentSlideMedia();
+        clicks++;
+      } catch (e) {
+        break;
+      }
+    } else {
+      break;
+    }
+  }
+
+  return slideImages;
+}
+
+/**
+ * Universal Scraper for Any Webpage + Deep Profile Crawler for Instagram
  */
 export async function harvestWebImages(options) {
   const {
@@ -138,8 +312,7 @@ export async function harvestWebImages(options) {
     minWidth = 0,
     minHeight = 0,
     deepCrawlPosts = true,
-    maxPostsToCrawl = 50,
-    assetTypes = ['images', 'documents', 'media', 'text']
+    maxPostsToCrawl = 50
   } = options;
 
   if (!url) throw new Error('URL es obligatoria');
@@ -157,10 +330,15 @@ export async function harvestWebImages(options) {
 
   cleanupSessionLocks();
 
-  const isHeadless = mode === 'fast';
+  let targetUrl = url.trim();
+  if (!/^https?:\/\//i.test(targetUrl)) {
+    targetUrl = 'https://' + targetUrl;
+  }
+
+  const isHeaded = mode === 'headed';
   const browser = await puppeteer.launch({
     executablePath,
-    headless: isHeadless ? 'new' : false,
+    headless: isHeaded ? false : 'new',
     userDataDir: BROWSER_SESSION_DIR,
     defaultViewport: { width: 1440, height: 900 },
     ignoreDefaultArgs: ['--enable-automation', '--no-sandbox'],
@@ -171,246 +349,543 @@ export async function harvestWebImages(options) {
     ]
   });
 
+  const allDiscoveredImages = [];
+  const seenMediaKeys = new Set();
+  const documentsList = [];
+  const mediaList = [];
+  let pageArticle = {};
+
+  const addDiscoveredImage = (item) => {
+    if (!item || !item.url) return;
+    let cleanUrl = upgradeThumbnailToFullRes(item.url.trim());
+    if (cleanUrl.length < 5 || cleanUrl.startsWith('javascript:') || cleanUrl.startsWith('data:image/gif;base64,R0lG')) return;
+
+    const mediaKey = getInstagramMediaKey(cleanUrl);
+    if (seenMediaKeys.has(mediaKey)) return;
+    seenMediaKeys.add(mediaKey);
+
+    allDiscoveredImages.push({ ...item, url: cleanUrl });
+  };
+
   try {
     const page = await browser.newPage();
     await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
 
-    await page.goto(url, { waitUntil: 'networkidle2', timeout: 45000 }).catch(async () => {
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    });
+    const isInstagramPost = /\/p\/|\/reel\/|\/tv\//i.test(targetUrl);
+    const isInstagramProfile = /instagram\.com\/[^/]+\/?/i.test(targetUrl) && !isInstagramPost;
 
-    // Auto-scroll to load dynamic lazy content
-    for (let i = 0; i < scrollCount; i++) {
-      await page.evaluate(() => window.scrollBy(0, window.innerHeight * 1.5));
-      await new Promise(r => setTimeout(r, scrollDelay));
+    const discoveredPostLinks = new Set();
+
+    // If scraping Instagram profile, intercept GraphQL responses to accumulate post URLs
+    if (isInstagramProfile) {
+      page.on('response', async (res) => {
+        const u = res.url();
+        if (u.includes('/graphql/query') || u.includes('/api/v1/feed') || u.includes('web_profile_info')) {
+          try {
+            const json = await res.json();
+            const extractShortcodes = (obj) => {
+              if (!obj || typeof obj !== 'object') return;
+              if (obj.shortcode) discoveredPostLinks.add(`https://www.instagram.com/p/${obj.shortcode}/`);
+              if (obj.code) discoveredPostLinks.add(`https://www.instagram.com/p/${obj.code}/`);
+              for (const k of Object.keys(obj)) {
+                extractShortcodes(obj[k]);
+              }
+            };
+            extractShortcodes(json);
+          } catch (e) {}
+        }
+      });
     }
 
-    // Universal DOM Asset & Article Extractor
-    const extractedData = await page.evaluate((minW, minH) => {
-      const imagesMap = new Map();
-      const documentsList = [];
-      const mediaList = [];
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(async () => {});
 
-      const cleanUrl = (u) => {
-        if (!u) return null;
+    // -------------------------------------------------------------
+    // CASE 1: INSTAGRAM SINGLE POST / CAROUSEL
+    // -------------------------------------------------------------
+    if (isInstagramPost) {
+      console.log('[Toxicus Harvester] Extracting isolated post / carousel slides...');
+      await page.waitForSelector('img, article', { timeout: 10000 }).catch(() => {});
+      const isolatedSlides = await extractIsolatedPostMedia(page);
+      isolatedSlides.forEach(slide => {
+        addDiscoveredImage({
+          url: slide.url,
+          alt: slide.alt,
+          width: slide.width || 1440,
+          height: slide.height || 1440,
+          format: slide.format || 'JPG',
+          isPostMedia: true,
+          sourceType: 'carousel-slide'
+        });
+      });
+    }
+
+    // -------------------------------------------------------------
+    // CASE 2: INSTAGRAM PROFILE DEEP CRAWL (ALL 350+ POSTS & CAROUSELS)
+    // -------------------------------------------------------------
+    else if (isInstagramProfile && deepCrawlPosts) {
+      const targetLimit = maxPostsToCrawl === 0 ? 450 : maxPostsToCrawl;
+      console.log(`[Toxicus Harvester] Starting Deep Profile Crawl on ${targetUrl}... Target: ${maxPostsToCrawl === 0 ? 'ALL (350+)' : maxPostsToCrawl} posts`);
+      
+      // Wait for grid to render
+      await page.waitForSelector('a[href*="/p/"], a[href*="/reel/"], article, main', { timeout: 15000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 1200));
+
+      // Click first post thumbnail to enter high-res modal viewer
+      const firstPostLink = await page.$('a[href*="/p/"], a[href*="/reel/"]');
+      if (firstPostLink) {
         try {
-          return new URL(u, window.location.href).href;
-        } catch (e) {
-          return null;
-        }
-      };
+          await firstPostLink.click();
+          await new Promise(r => setTimeout(r, 900));
 
-      // 1. Extract Images
-      const allImgs = Array.from(document.querySelectorAll('img, picture source, [style*="background-image"], a[href]'));
-      allImgs.forEach((el, idx) => {
-        let src = el.currentSrc || el.src || el.getAttribute('data-src') || el.getAttribute('data-lazy-src');
+          const grabModalImages = async () => {
+            const imgs = await page.evaluate(() => {
+              const results = [];
+              document.querySelectorAll('div[role="dialog"] img, article[role="presentation"] img, div._aagv img').forEach(img => {
+                const src = img.currentSrc || img.src;
+                if (src && !src.includes('150x150') && !src.includes('profile_pic') && !src.includes('s206x206')) {
+                  const srcset = img.srcset || img.getAttribute('srcset');
+                  let bestUrl = src;
+                  let bestWidth = img.naturalWidth || 1440;
+                  let bestHeight = img.naturalHeight || 1440;
 
-        // Check CSS background-image
-        if (!src && el.style && el.style.backgroundImage) {
-          const match = el.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
-          if (match && match[1]) src = match[1];
-        }
+                  if (srcset) {
+                    try {
+                      const candidates = srcset.split(',').map(s => {
+                        const seg = s.trim().split(/\s+/);
+                        return { url: seg[0], w: seg[1] ? parseInt(seg[1]) : 0 };
+                      });
+                      candidates.sort((a, b) => b.w - a.w);
+                      if (candidates[0] && candidates[0].url) {
+                        bestUrl = candidates[0].url;
+                        if (candidates[0].w > bestWidth) {
+                          bestWidth = candidates[0].w;
+                          bestHeight = candidates[0].w;
+                        }
+                      }
+                    } catch (e) {}
+                  }
 
-        // Check link direct image
-        if (!src && el.tagName === 'A' && el.href) {
-          if (/\.(jpe?g|png|webp|gif|svg|avif)(\?.*)?$/i.test(el.href)) {
-            src = el.href;
-          }
-        }
+                  let format = 'JPG';
+                  if (bestUrl.includes('.webp') || bestUrl.includes('format=webp')) format = 'WEBP';
+                  else if (bestUrl.includes('.png')) format = 'PNG';
+                  else if (bestUrl.includes('.avif')) format = 'AVIF';
 
-        const resolved = cleanUrl(src);
-        if (resolved && !resolved.startsWith('data:image/svg+xml') && !imagesMap.has(resolved)) {
-          const w = el.naturalWidth || el.offsetWidth || 0;
-          const h = el.naturalHeight || el.offsetHeight || 0;
-          if (w >= minW && h >= minH) {
-            imagesMap.set(resolved, {
-              id: `img_${imagesMap.size + 1}`,
-              url: resolved,
-              width: w,
-              height: h,
-              alt: el.alt || el.title || `Asset ${imagesMap.size + 1}`,
-              type: 'image'
+                  results.push({
+                    url: bestUrl,
+                    alt: img.alt || '',
+                    width: bestWidth,
+                    height: bestHeight,
+                    format,
+                    isPostMedia: true,
+                    sourceType: 'deep-post-carousel'
+                  });
+                }
+              });
+              return results;
             });
-          }
-        }
-      });
 
-      // 2. Extract Documents (PDFs, Docs, Sheets)
-      const allLinks = Array.from(document.querySelectorAll('a[href]'));
-      allLinks.forEach((a, idx) => {
-        const h = cleanUrl(a.href);
-        if (h && /\.(pdf|docx?|xlsx?|pptx?|txt|epub|csv)(\?.*)?$/i.test(h)) {
-          if (!documentsList.some(d => d.url === h)) {
-            documentsList.push({
-              id: `doc_${documentsList.length + 1}`,
-              url: h,
-              title: (a.innerText || a.title || path.basename(h.split('?')[0])).trim(),
-              type: 'document'
+            imgs.forEach(item => addDiscoveredImage(item));
+          };
+
+          // Step through posts in modal view
+          let postIndex = 0;
+          while (postIndex < targetLimit) {
+            await grabModalImages();
+
+            // Extract all carousel slides inside current post
+            for (let s = 0; s < 10; s++) {
+              const slideNextBtn = await page.$('div[role="dialog"] button[aria-label="Next"], div[role="dialog"] button[aria-label="Siguiente"], div[role="dialog"] button._af3w');
+              if (slideNextBtn) {
+                try {
+                  await slideNextBtn.click();
+                  await new Promise(r => setTimeout(r, 450));
+                  await grabModalImages();
+                } catch (e) {
+                  break;
+                }
+              } else {
+                break;
+              }
+            }
+
+            // Advance to next post in profile
+            const nextPostBtn = await page.$('div[role="dialog"] svg[aria-label="Siguiente"], div[role="dialog"] svg[aria-label="Next"], div[role="dialog"] a._abl-');
+            if (nextPostBtn) {
+              await nextPostBtn.click().catch(() => {});
+              await new Promise(r => setTimeout(r, 550));
+            } else {
+              await page.keyboard.press('ArrowRight').catch(() => {});
+              await new Promise(r => setTimeout(r, 550));
+            }
+
+            postIndex++;
+          }
+        } catch (err) {
+          console.warn('[Toxicus Harvester] Modal navigation note:', err.message);
+        }
+      }
+
+      // Fallback & Supplementary scroll to capture any remaining grid items
+      if (allDiscoveredImages.length < 10) {
+        for (let i = 0; i < 5; i++) {
+          const gridImgs = await page.evaluate(() => {
+            const results = [];
+            document.querySelectorAll('article img, main img, div._aagv img, img[style*="object-fit"]').forEach(img => {
+              const src = img.currentSrc || img.src;
+              if (src && !src.includes('150x150') && !src.includes('profile_pic') && !src.includes('s206x206')) {
+                results.push({
+                  url: src,
+                  alt: img.alt || '',
+                  width: img.naturalWidth || 1440,
+                  height: img.naturalHeight || 1440,
+                  format: 'JPG',
+                  isPostMedia: true
+                });
+              }
             });
-          }
-        }
-      });
-
-      // 3. Extract Video & Audio Media
-      const allMedia = Array.from(document.querySelectorAll('video, audio, source, a[href]'));
-      allMedia.forEach((m) => {
-        let src = m.src || m.currentSrc;
-        if (!src && m.tagName === 'A' && m.href) {
-          if (/\.(mp4|webm|mov|mkv|mp3|wav|ogg|flac)(\?.*)?$/i.test(m.href)) {
-            src = m.href;
-          }
-        }
-        const resolved = cleanUrl(src);
-        if (resolved && !mediaList.some(med => med.url === resolved)) {
-          mediaList.push({
-            id: `media_${mediaList.length + 1}`,
-            url: resolved,
-            type: resolved.match(/\.(mp3|wav|ogg|flac)/i) ? 'audio' : 'video'
+            return results;
           });
+          gridImgs.forEach(item => addDiscoveredImage(item));
+          await page.mouse.wheel({ deltaY: 2000 }).catch(() => {});
+          await new Promise(r => setTimeout(r, 700));
         }
+      }
+    }
+
+    // -------------------------------------------------------------
+    // CASE 3: GENERAL WEBPAGE DOM ASSET & ARTICLE EXTRACTOR
+    // -------------------------------------------------------------
+    else {
+      const totalScrolls = Math.max(1, Math.min(Number(scrollCount) || 3, 20));
+      for (let i = 0; i < totalScrolls; i++) {
+        await page.mouse.wheel({ deltaY: 1500 }).catch(() => {});
+        await page.evaluate(() => window.scrollBy(0, window.innerHeight * 1.5));
+        await new Promise(r => setTimeout(r, scrollDelay));
+      }
+
+      const extractedData = await page.evaluate((minW, minH) => {
+        const imagesMap = new Map();
+        const docs = [];
+        const meds = [];
+
+        const cleanUrl = (u) => {
+          if (!u) return null;
+          try { return new URL(u, window.location.href).href; } catch (e) { return null; }
+        };
+
+        // 1. Picture element sources (WebP, AVIF, PNG, JPG)
+        document.querySelectorAll('picture').forEach((pic) => {
+          pic.querySelectorAll('source[srcset]').forEach(s => {
+            const srcset = s.getAttribute('srcset') || '';
+            const type = (s.getAttribute('type') || '').toLowerCase();
+            const firstUrl = srcset.split(',')[0].trim().split(/\s+/)[0];
+            const resolved = cleanUrl(firstUrl);
+            if (resolved && !imagesMap.has(resolved)) {
+              let format = 'JPG';
+              if (type.includes('webp') || resolved.includes('.webp')) format = 'WEBP';
+              else if (type.includes('avif') || resolved.includes('.avif')) format = 'AVIF';
+              else if (type.includes('png') || resolved.includes('.png')) format = 'PNG';
+              
+              imagesMap.set(resolved, {
+                url: resolved,
+                width: 1920,
+                height: 1080,
+                format,
+                alt: 'Web Asset'
+              });
+            }
+          });
+        });
+
+        // 2. Images & Backgrounds
+        const allImgs = Array.from(document.querySelectorAll('img, [style*="background-image"], a[href]'));
+        allImgs.forEach((el) => {
+          let src = el.currentSrc || el.src || el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('data-original');
+          if (!src && el.style && el.style.backgroundImage) {
+            const match = el.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
+            if (match && match[1]) src = match[1];
+          }
+          if (!src && el.tagName === 'A' && el.href) {
+            if (/\.(jpe?g|png|webp|gif|svg|avif)(\?.*)?$/i.test(el.href)) src = el.href;
+          }
+
+          const resolved = cleanUrl(src);
+          if (resolved && !resolved.startsWith('data:image/svg+xml') && !imagesMap.has(resolved)) {
+            const w = el.naturalWidth || el.offsetWidth || 0;
+            const h = el.naturalHeight || el.offsetHeight || 0;
+            if (w >= minW && h >= minH) {
+              let format = 'JPG';
+              if (resolved.includes('.webp') || resolved.includes('format=webp')) format = 'WEBP';
+              else if (resolved.includes('.png')) format = 'PNG';
+              else if (resolved.includes('.svg')) format = 'SVG';
+              else if (resolved.includes('.avif')) format = 'AVIF';
+              else if (resolved.includes('.gif')) format = 'GIF';
+
+              imagesMap.set(resolved, {
+                url: resolved,
+                width: w,
+                height: h,
+                format,
+                alt: el.alt || el.title || 'Web Asset'
+              });
+            }
+          }
+        });
+
+        // 3. Documents
+        document.querySelectorAll('a[href]').forEach((a) => {
+          const h = cleanUrl(a.href);
+          if (h && /\.(pdf|docx?|xlsx?|pptx?|txt|epub|csv)(\?.*)?$/i.test(h)) {
+            if (!docs.some(d => d.url === h)) {
+              docs.push({ id: `doc_${docs.length + 1}`, url: h, title: (a.innerText || a.title || 'Documento').trim(), type: 'document' });
+            }
+          }
+        });
+
+        // 4. Media
+        document.querySelectorAll('video, audio, source, a[href]').forEach((m) => {
+          let src = m.src || m.currentSrc;
+          if (!src && m.tagName === 'A' && m.href) {
+            if (/\.(mp4|webm|mov|mkv|mp3|wav|ogg|flac)(\?.*)?$/i.test(m.href)) src = m.href;
+          }
+          const resolved = cleanUrl(src);
+          if (resolved && !meds.some(med => med.url === resolved)) {
+            meds.push({ id: `media_${meds.length + 1}`, url: resolved, type: resolved.match(/\.(mp3|wav|ogg|flac)/i) ? 'audio' : 'video' });
+          }
+        });
+
+        const pageTitle = document.title || '';
+        const metaDesc = document.querySelector('meta[name="description"]')?.content || document.querySelector('meta[property="og:description"]')?.content || '';
+        const metaAuthor = document.querySelector('meta[name="author"]')?.content || '';
+        const ogImage = document.querySelector('meta[property="og:image"]')?.content || '';
+        const paragraphs = Array.from(document.querySelectorAll('p, article')).map(p => p.innerText.trim()).filter(t => t.length > 30).slice(0, 8);
+
+        return {
+          images: Array.from(imagesMap.values()),
+          documents: docs,
+          media: meds,
+          article: {
+            title: pageTitle,
+            description: metaDesc,
+            author: metaAuthor,
+            coverImage: ogImage,
+            summary: paragraphs.join('\n\n')
+          }
+        };
+      }, minWidth, minHeight);
+
+      extractedData.images.forEach(img => addDiscoveredImage(img));
+      documentsList.push(...(extractedData.documents || []));
+      mediaList.push(...(extractedData.media || []));
+      pageArticle = extractedData.article || {};
+    }
+
+    // Classify and normalize final results
+    const results = [];
+    let idCounter = 1;
+
+    for (const data of allDiscoveredImages) {
+      const urlClean = (data.url || '').split('?')[0];
+      
+      let format = data.format || 'JPG';
+      if (!data.format) {
+        if (urlClean.match(/\.webp($|\?)/i) || data.url.includes('format=webp')) format = 'WEBP';
+        else if (urlClean.match(/\.png($|\?)/i) || data.url.includes('format=png')) format = 'PNG';
+        else if (urlClean.match(/\.avif($|\?)/i) || data.url.includes('format=avif')) format = 'AVIF';
+        else if (urlClean.match(/\.svg($|\?)/i)) format = 'SVG';
+        else if (urlClean.match(/\.gif($|\?)/i)) format = 'GIF';
+        else format = 'JPG';
+      }
+
+      const w = data.width || 0;
+      const h = data.height || 0;
+
+      if (minWidth > 0 && w > 0 && w < minWidth) continue;
+      if (minHeight > 0 && h > 0 && h < minHeight) continue;
+
+      const classification = classifyImage({
+        width: w,
+        height: h,
+        format,
+        alt: data.alt,
+        isPostMedia: data.isPostMedia || false
       });
 
-      // 4. Extract Structured Article & Page Metadata
-      const pageTitle = document.title || '';
-      const metaDesc = document.querySelector('meta[name="description"]')?.content ||
-                       document.querySelector('meta[property="og:description"]')?.content || '';
-      const metaAuthor = document.querySelector('meta[name="author"]')?.content ||
-                         document.querySelector('meta[property="article:author"]')?.content || '';
-      const ogImage = document.querySelector('meta[property="og:image"]')?.content || '';
-
-      // Collect main headings & text
-      const headings = Array.from(document.querySelectorAll('h1, h2, h3')).map(h => h.innerText.trim()).filter(Boolean);
-      const paragraphs = Array.from(document.querySelectorAll('p, article')).map(p => p.innerText.trim()).filter(t => t.length > 30).slice(0, 10);
-
-      return {
-        images: Array.from(imagesMap.values()),
-        documents: documentsList,
-        media: mediaList,
-        article: {
-          title: pageTitle,
-          description: metaDesc,
-          author: metaAuthor,
-          coverImage: ogImage,
-          headings,
-          summary: paragraphs.join('\n\n')
+      let filename = `Image_${String(idCounter).padStart(3, '0')}.${format.toLowerCase()}`;
+      try {
+        const urlObj = new URL(data.url);
+        const base = path.basename(urlObj.pathname);
+        if (base && base.length > 4 && !base.includes('=')) {
+          filename = base;
+        } else if (data.alt) {
+          const cleanAlt = data.alt.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 35);
+          if (cleanAlt) filename = `${cleanAlt}.${format.toLowerCase()}`;
         }
-      };
-    }, minWidth, minHeight);
+      } catch (e) {}
+
+      results.push({
+        id: `img_${idCounter++}`,
+        url: data.url,
+        filename,
+        alt: data.alt || '',
+        width: w,
+        height: h,
+        dimensions: w > 0 && h > 0 ? `${w}x${h}` : '1440p / 2K Original',
+        format,
+        category: classification.category,
+        resolutionTag: classification.resolutionTag,
+        aspectRatio: classification.aspectRatio
+      });
+    }
 
     return {
       success: true,
-      url,
-      host: new URL(url).hostname,
-      totalImages: extractedData.images.length,
-      totalDocuments: extractedData.documents.length,
-      totalMedia: extractedData.media.length,
-      images: extractedData.images,
-      documents: extractedData.documents,
-      media: extractedData.media,
-      article: extractedData.article
+      url: targetUrl,
+      host: new URL(targetUrl).hostname,
+      totalCount: results.length,
+      totalImages: results.length,
+      totalDocuments: documentsList.length,
+      totalMedia: mediaList.length,
+      images: results,
+      documents: documentsList,
+      media: mediaList,
+      article: pageArticle
     };
+
   } finally {
-    await browser.close().catch(() => {});
+    if (!isHeaded) {
+      await browser.close().catch(() => {});
+    }
   }
 }
 
 /**
- * Categorized Batch Downloader with Automatic Summary File Generation
+ * Categorized Batch Downloader with Automatic Summary File Generation & True Format Detection
  */
 export async function downloadBatchImages(params) {
   const { targetDirectory, images = [], documents = [], media = [], article = null, options = {} } = params;
   if (!targetDirectory) throw new Error('Carpeta de destino obligatoria');
 
-  fs.mkdirSync(targetDirectory, { recursive: true });
+  const resolvedTarget = path.resolve(targetDirectory);
+  if (!fs.existsSync(resolvedTarget)) {
+    fs.mkdirSync(resolvedTarget, { recursive: true });
+  }
 
   const organizeByCategory = options.organizeByCategory !== false;
   const results = [];
   let downloadedCount = 0;
 
   // 1. Download Images
-  const imgDir = organizeByCategory ? path.join(targetDirectory, 'Images') : targetDirectory;
+  const imgDir = organizeByCategory ? path.join(resolvedTarget, 'Images') : resolvedTarget;
   if (images.length > 0) fs.mkdirSync(imgDir, { recursive: true });
 
-  for (let i = 0; i < images.length; i++) {
-    const item = images[i];
+  const concurrency = 6;
+  const queue = [...images];
+
+  const downloadOne = async (item, index) => {
     try {
+      let destDir = imgDir;
+      if (organizeByCategory && item.category && item.category !== 'Photos') {
+        destDir = path.join(imgDir, item.category);
+        if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+      }
+
       const response = await fetch(item.url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Referer': item.url
+        }
       });
+
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      let ext = '.jpg';
+      if (contentType.includes('webp') || item.format === 'WEBP') ext = '.webp';
+      else if (contentType.includes('png') || item.format === 'PNG') ext = '.png';
+      else if (contentType.includes('avif') || item.format === 'AVIF') ext = '.avif';
+      else if (contentType.includes('svg') || item.format === 'SVG') ext = '.svg';
+      else if (contentType.includes('gif') || item.format === 'GIF') ext = '.gif';
+      else {
+        const extMatch = item.url.match(/\.(jpe?g|png|webp|gif|svg|avif)/i);
+        if (extMatch) ext = extMatch[0].toLowerCase();
+      }
+
+      let baseName = path.parse(item.filename || `Image_${index + 1}`).name;
+      baseName = baseName.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+      if (options.namingPattern === 'numbered') {
+        const pad = String(index + 1).padStart(3, '0');
+        baseName = options.prefix ? `${options.prefix}_${pad}` : `Image_${pad}`;
+      } else if (options.namingPattern === 'site_prefix' && options.prefix) {
+        baseName = `${options.prefix}_${baseName}`;
+      }
+
+      let finalName = `${baseName}${ext}`;
+      let finalPath = path.join(destDir, finalName);
+      
+      let count = 1;
+      while (fs.existsSync(finalPath)) {
+        finalName = `${baseName}_(${count})${ext}`;
+        finalPath = path.join(destDir, finalName);
+        count++;
+      }
+
       const buffer = Buffer.from(await response.arrayBuffer());
-      const extMatch = item.url.match(/\.(jpg|jpeg|png|webp|gif|svg|avif)/i);
-      const ext = extMatch ? extMatch[0].toLowerCase() : '.jpg';
-      const cleanName = `Image_${String(i + 1).padStart(3, '0')}${ext}`;
-      const destPath = path.join(imgDir, cleanName);
+      await fs.promises.writeFile(finalPath, buffer);
 
-      fs.writeFileSync(destPath, buffer);
       downloadedCount++;
-      results.push({ url: item.url, success: true, path: destPath, filename: cleanName, type: 'image' });
-    } catch (e) {
-      results.push({ url: item.url, success: false, error: e.message, type: 'image' });
+      results.push({
+        id: item.id,
+        success: true,
+        path: finalPath.replace(/\\/g, '/'),
+        filename: finalName,
+        size: buffer.length
+      });
+
+    } catch (err) {
+      results.push({
+        id: item.id,
+        success: false,
+        url: item.url,
+        error: err.message
+      });
     }
-  }
+  };
 
-  // 2. Download Documents
-  const docDir = organizeByCategory ? path.join(targetDirectory, 'Documents') : targetDirectory;
-  if (documents.length > 0) fs.mkdirSync(docDir, { recursive: true });
-
-  for (let i = 0; i < documents.length; i++) {
-    const doc = documents[i];
-    try {
-      const response = await fetch(doc.url);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const buffer = Buffer.from(await response.arrayBuffer());
-      const ext = path.extname(doc.url.split('?')[0]) || '.pdf';
-      const cleanName = `Doc_${String(i + 1).padStart(2, '0')}_${(doc.title || 'file').replace(/[^a-zA-Z0-9_-]/g, '_')}${ext}`;
-      const destPath = path.join(docDir, cleanName);
-
-      fs.writeFileSync(destPath, buffer);
-      downloadedCount++;
-      results.push({ url: doc.url, success: true, path: destPath, filename: cleanName, type: 'document' });
-    } catch (e) {
-      results.push({ url: doc.url, success: false, error: e.message, type: 'document' });
-    }
-  }
-
-  // 3. Save Structured Article & Toxicus Brain Metadata
-  if (article && article.title) {
-    const brainMeta = {
-      title: article.title,
-      description: article.description,
-      author: article.author,
-      sourceUrl: options.sourceUrl || '',
-      dateScraped: new Date().toISOString(),
-      downloadedAssets: results.filter(r => r.success).map(r => ({
-        filename: r.filename,
-        path: r.path,
-        type: r.type,
-        url: r.url
-      })),
-      summary: article.summary
+  const workers = [];
+  for (let i = 0; i < concurrency; i++) {
+    const worker = async () => {
+      while (queue.length > 0) {
+        const current = queue.shift();
+        const index = images.indexOf(current);
+        await downloadOne(current, index);
+      }
     };
+    workers.push(worker());
+  }
 
-    const metaPath = path.join(targetDirectory, 'article_metadata.json');
-    fs.writeFileSync(metaPath, JSON.stringify(brainMeta, null, 2), 'utf8');
+  await Promise.all(workers);
 
-    // Also write clean Markdown file for human reading
-    const mdContent = `# ${article.title}\n\n` +
-      `> **Fuente:** ${options.sourceUrl || 'Web'}\n` +
-      `> **Autor:** ${article.author || 'Desconocido'}\n` +
-      `> **Fecha de Extracción:** ${new Date().toLocaleString('es-ES')}\n\n` +
-      `## Resumen del Contenido\n\n${article.summary || 'Sin texto extraído.'}\n\n` +
-      `## Archivos Descargados (${results.filter(r => r.success).length})\n\n` +
-      results.filter(r => r.success).map(r => `- [${r.filename}](${r.filename}) (${r.type})`).join('\n');
-
-    fs.writeFileSync(path.join(targetDirectory, 'README_ARTICLE.md'), mdContent, 'utf8');
+  // 2. Generate Automatic Article Summary if available
+  if (article && article.title) {
+    const summaryMdPath = path.join(resolvedTarget, 'README_ARTICLE.md');
+    const summaryContent = `# ${article.title}\n\n` +
+      (article.author ? `**Autor / Fuente:** ${article.author}\n\n` : '') +
+      (article.description ? `> ${article.description}\n\n` : '') +
+      `## Resumen Extraído\n${article.summary || 'Sin contenido de texto adicional.'}\n\n` +
+      `---\n*Indexado automáticamente por Toxicus Harvester el ${new Date().toLocaleString()}*`;
+    try {
+      await fs.promises.writeFile(summaryMdPath, summaryContent, 'utf8');
+    } catch (e) {}
   }
 
   return {
     success: true,
-    targetDirectory,
+    total: images.length,
     downloadedCount,
+    failedCount: results.filter(r => !r.success).length,
+    targetDirectory: resolvedTarget.replace(/\\/g, '/'),
     results
   };
 }

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import ToxicusSegmentedSwitch from '../../../packages/toxicus-core/components/ToxicusSegmentedSwitch';
 import ToxicusBadge from '../../../packages/toxicus-core/components/ToxicusBadge';
+import ToxicusErrorBoundary from '../../../packages/toxicus-core/components/ToxicusErrorBoundary';
 import AppsLauncherGrid from './components/AppsLauncherGrid';
 import FileExplorer from './components/FileExplorer';
 import HistoryAudit from './components/HistoryAudit';
@@ -199,39 +200,41 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="max-w-7xl mx-auto w-full p-6 flex-1 flex flex-col">
-        {activeTab === 'apps' && (
-          <AppsLauncherGrid
-            currentFolder={folderPath}
-            selectedFiles={Array.from(selectedFiles)}
-          />
-        )}
-
-        {activeTab === 'explorer' && (
-          <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
-            <FileExplorer
-              files={files}
-              currentDir={folderPath}
-              selectedFiles={selectedFiles}
-              onToggleSelectFile={handleToggleSelectFile}
-              onToggleSelectAll={handleToggleSelectAll}
-              onInspectFile={(f) => setInspectingFile(f)}
+        <ToxicusErrorBoundary appName="Toxicus Hub">
+          {activeTab === 'apps' && (
+            <AppsLauncherGrid
+              currentFolder={folderPath}
+              selectedFiles={Array.from(selectedFiles)}
             />
-          </div>
-        )}
+          )}
 
-        {activeTab === 'brain' && (
-          <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
-            <ToxicusWikiView />
-          </div>
-        )}
+          {activeTab === 'explorer' && (
+            <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
+              <FileExplorer
+                files={files}
+                currentDir={folderPath}
+                selectedFiles={selectedFiles}
+                onToggleSelectFile={handleToggleSelectFile}
+                onToggleSelectAll={handleToggleSelectAll}
+                onInspectFile={(f) => setInspectingFile(f)}
+              />
+            </div>
+          )}
 
-        {activeTab === 'history' && (
-          <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
-            <HistoryAudit
-              onUndoComplete={() => handleScan()}
-            />
-          </div>
-        )}
+          {activeTab === 'brain' && (
+            <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
+              <ToxicusWikiView />
+            </div>
+          )}
+
+          {activeTab === 'history' && (
+            <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
+              <HistoryAudit
+                onUndoComplete={() => handleScan()}
+              />
+            </div>
+          )}
+        </ToxicusErrorBoundary>
       </main>
 
       {/* Metadata Visor Modal */}
