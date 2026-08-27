@@ -1,0 +1,171 @@
+import express from 'express';
+import cors from 'cors';
+import fs from 'fs';
+import path from 'path';
+import { exec } from 'child_process';
+import { harvestWebImages, openBrowserSession, downloadBatchImages, checkSessionStatus, clearSession } from './webHarvester.js';
+import { scanDirectorySafe } from '../../packages/toxicus-core/fsUtils.js';
+import { addHistoryRecord, getHistory, undoHistoryRecord } from '../../packages/toxicus-core/historyManager.js';
+
+const app = express();
+const PORT = 3014; // Backend port for Harvester
+
+app.use(cors());
+app.use(express.json({ limit: '50mb' }));
+
+// Pick Folder
+app.get('/api/pick-folder', (req, res) => {
+  const psScript = `
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = "Selecciona una carpeta para guardar las descargas de Toxicus Harvester"
+    $dialog.ShowNewFolderButton = $true
+    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+      Write-Output $dialog.SelectedPath
+    }
+  `;
+  exec(`powershell.exe -NoProfile -Command "${psScript.replace(/\r?\n\s*/g, ' ')}"`, (err, stdout) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ path: (stdout || '').trim() || null });
+  });
+});
+
+// Scan Directory
+app.get('/api/scan', async (req, res) => {
+  let rawPath = req.query.path || req.query.dir || '';
+  if (typeof rawPath === 'string') rawPath = rawPath.trim().replace(/^["']|["']$/g, '');
+  if (!rawPath) return res.status(400).json({ error: 'Path required' });
+
+  const resolved = path.resolve(rawPath);
+  try {
+    if (!fs.existsSync(resolved)) return res.status(404).json({ error: 'Folder not found' });
+    const files = await scanDirectorySafe(resolved, resolved, req.query.recursive !== 'false');
+    res.json({ directory: resolved, files });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Session Status
+app.get('/api/web-harvest/session-status', (req, res) => {
+  try {
+    res.json(checkSessionStatus());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Clear Session
+app.post('/api/web-harvest/clear-session', (req, res) => {
+  try {
+    res.json(clearSession());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Scan Web URL
+app.post('/api/web-harvest/scan', async (req, res) => {
+  const { url, mode, scrollCount, scrollDelay, minWidth, minHeight, deepCrawlPosts, maxPostsToCrawl } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  try {
+    const result = await harvestWebImages({
+      url,
+      mode: mode || 'fast',
+      scrollCount: scrollCount || 5,
+      scrollDelay: scrollDelay || 800,
+      minWidth: Number(minWidth) || 0,
+      minHeight: Number(minHeight) || 0,
+      deepCrawlPosts: Boolean(deepCrawlPosts),
+      maxPostsToCrawl: Number(maxPostsToCrawl) !== undefined ? Number(maxPostsToCrawl) : 50
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Open Browser Session (Login assistance)
+app.post('/api/web-harvest/open-browser-session', async (req, res) => {
+  const { url } = req.body;
+  try {
+    const result = await openBrowserSession(url || 'https://www.instagram.com/accounts/login/');
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Proxy Image to bypass CORS
+app.get('/api/web-harvest/proxy-image', async (req, res) => {
+  const imgUrl = req.query.url;
+  if (!imgUrl) return res.status(400).send('URL is required');
+
+  try {
+    const response = await fetch(imgUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Referer': imgUrl
+      }
+    });
+    if (!response.ok) return res.status(response.status).send('Failed to fetch image');
+
+    const contentType = response.headers.get('content-type') || 'image/jpeg';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const buffer = await response.arrayBuffer();
+    res.send(Buffer.from(buffer));
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+// Download Batch Images
+app.post('/api/web-harvest/download-batch', async (req, res) => {
+  const { targetDirectory, images, options } = req.body;
+  if (!targetDirectory || !images || !Array.isArray(images) || images.length === 0) {
+    return res.status(400).json({ error: 'targetDirectory and images array required' });
+  }
+
+  try {
+    const downloadResult = await downloadBatchImages({
+      targetDirectory,
+      images,
+      options: options || {}
+    });
+
+    if (downloadResult.downloadedCount > 0) {
+      addHistoryRecord({
+        appName: 'Toxicus Harvester',
+        type: 'web_harvest',
+        directory: downloadResult.targetDirectory,
+        downloadedCount: downloadResult.downloadedCount,
+        operations: downloadResult.results.filter(r => r.success).map(r => ({
+          source: r.url || 'Web Asset',
+          target: r.path,
+          filename: r.filename
+        }))
+      });
+    }
+
+    res.json(downloadResult);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// History & Undo
+app.get('/api/history', (req, res) => res.json(getHistory()));
+app.post('/api/history/undo', async (req, res) => {
+  try {
+    const result = await undoHistoryRecord(req.body.historyId);
+    res.json({ success: true, result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`[Toxicus Harvester] Backend running at http://localhost:${PORT}`);
+});

@@ -1,0 +1,7 @@
+@import "../../../packages/toxicus-core/toxicus_styles.css";
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+}

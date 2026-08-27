@@ -1,0 +1,222 @@
+/* ==========================================================================
+   Toxicus Suite - Dark Vintage Laboratory Master Stylesheet
+   Compatible with ComfyUI Toxicus Toolkit standards & UI Kit
+   ========================================================================== */
+
+:root {
+  /* Surface Elevations */
+  --canvas-bg: #11130E;
+  --node-bg-primary: #181B14;
+  --node-bg-surface: #22261C;
+  --node-bg-sunken: #11180E;
+  --input-bg: #141C10;
+  --input-border: #2E3A24;
+  --node-border-default: #2E3326;
+  --node-border-focused: #7FA028;
+
+  /* Master Accent */
+  --toxic-accent: #7FA028;
+  --toxic-accent-hover: #8EB32D;
+  --toxic-dark-text: #0E1206;
+
+  /* Semantic Accents */
+  --accent-verdigris: #4B7D7E;
+  --accent-amber: #C66B27;
+  --accent-red: #B84335;
+  --accent-ochre: #D99B26;
+
+  /* Typography */
+  --text-heading: #FAF6ED;
+  --text-body: #D6CEBE;
+  --text-muted: #787D6B;
+  --text-code: #A6C758;
+}
+
+/* Base Body Styles */
+body {
+  background-color: var(--canvas-bg);
+  color: var(--text-body);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--node-bg-sunken);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--node-border-default);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--toxic-accent);
+}
+
+/* Primary Button (Flat Toxic Arsenic) */
+.toxic-btn-primary {
+  background-color: var(--toxic-accent);
+  color: var(--toxic-dark-text);
+  font-weight: 800;
+  padding: 0.5rem 1rem;
+  border-radius: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+  border: none;
+  cursor: pointer;
+}
+.toxic-btn-primary:hover {
+  background-color: var(--toxic-accent-hover);
+}
+.toxic-btn-primary:active {
+  transform: scale(0.98);
+}
+.toxic-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Secondary Button */
+.toxic-btn-secondary {
+  background-color: #1F2718;
+  color: var(--text-heading);
+  border: 1px solid #364528;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  border-radius: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+.toxic-btn-secondary:hover {
+  background-color: #26331D;
+  border-color: var(--toxic-accent);
+}
+
+/* Danger Button */
+.toxic-btn-danger {
+  background-color: #381614;
+  color: #F28D80;
+  border: 1px solid var(--accent-red);
+  font-weight: 700;
+  padding: 0.5rem 1rem;
+  border-radius: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.toxic-btn-danger:hover {
+  background-color: #4A1D1A;
+}
+
+/* Segmented Switch */
+.toxic-segment-switch {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--node-bg-sunken);
+  border: 1px solid var(--node-border-default);
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  gap: 0.25rem;
+}
+.toxic-segment-opt {
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.toxic-segment-opt:hover {
+  color: var(--text-heading);
+}
+.toxic-segment-opt.active {
+  background-color: var(--toxic-accent);
+  color: var(--toxic-dark-text);
+  font-weight: 800;
+}
+
+/* Standard Laboratory Input */
+.toxic-input {
+  background-color: var(--input-bg);
+  border: 1px solid var(--input-border);
+  color: var(--text-heading);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.625rem;
+  font-size: 0.8125rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.toxic-input:focus {
+  border-color: var(--toxic-accent);
+}
+
+/* Cards & Containers */
+.toxic-card {
+  background-color: var(--node-bg-primary);
+  border: 1px solid var(--node-border-default);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+.toxic-subcard {
+  background-color: var(--node-bg-surface);
+  border: 1px solid var(--node-border-default);
+  border-radius: 0.75rem;
+  padding: 0.875rem;
+}
+
+/* Badges */
+.toxic-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  text-transform: uppercase;
+}
+.toxic-badge-toxic {
+  background-color: #2E3A14;
+  border: 1px solid var(--toxic-accent);
+  color: #C2E26E;
+}
+.toxic-badge-verdigris {
+  background-color: #1A2F30;
+  border: 1px solid var(--accent-verdigris);
+  color: #7EC2C4;
+}
+.toxic-badge-amber {
+  background-color: #382313;
+  border: 1px solid var(--accent-amber);
+  color: #F0A162;
+}
+.toxic-badge-danger {
+  background-color: #381614;
+  border: 1px solid var(--accent-red);
+  color: #F28D80;
+}
+.toxic-badge-muted {
+  background-color: #25291E;
+  border: 1px solid var(--node-border-default);
+  color: var(--text-muted);
+}

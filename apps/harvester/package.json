@@ -1,0 +1,23 @@
+{
+  "name": "toxicus-harvester",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Toxicus Harvester - Automated Web & Social Media Media Scraper",
+  "scripts": {
+    "dev:server": "node server.js",
+    "dev:client": "vite --port 3004",
+    "dev": "node server.js & vite --port 3004",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "puppeteer-core": "^25.9.0",
+    "lucide-react": "^0.395.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "tailwindcss": "^4.3.3",
+    "vite": "^5.3.1"
+  }
+}

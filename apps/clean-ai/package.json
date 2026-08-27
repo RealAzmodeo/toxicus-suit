@@ -1,0 +1,22 @@
+{
+  "name": "toxicus-clean-ai",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Toxicus Clean AI - Intelligent Watermark & Signature Inpainting Eraser",
+  "scripts": {
+    "dev:server": "node server.js",
+    "dev:client": "vite --port 3005",
+    "dev": "node server.js & vite --port 3005",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "lucide-react": "^0.395.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "tailwindcss": "^4.3.3",
+    "vite": "^5.3.1"
+  }
+}

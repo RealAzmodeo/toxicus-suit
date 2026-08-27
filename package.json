@@ -1,16 +1,23 @@
 {
   "name": "toxicus-suite",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Unified File Management Suite: Size Reducer, Batch Namer, and Smart Sorter",
-  "main": "server.js",
+  "description": "Toxicus Suite - Modular High-Performance Desktop Ecosystem & File Tools",
+  "main": "apps/hub/server.js",
   "scripts": {
-    "dev:server": "node server.js",
-    "dev:client": "vite",
-    "dev": "node server.js & vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "start": "node server.js"
+    "dev": "npm --prefix apps/hub run dev",
+    "dev:hub": "npm --prefix apps/hub run dev",
+    "dev:fileops": "npm --prefix apps/fileops run dev",
+    "dev:pixel": "npm --prefix apps/pixel run dev",
+    "dev:pdf": "npm --prefix apps/pdf-studio run dev",
+    "dev:harvester": "npm --prefix apps/harvester run dev",
+    "dev:clean-ai": "npm --prefix apps/clean-ai run dev",
+    "build:hub": "npm --prefix apps/hub run build",
+    "build:fileops": "npm --prefix apps/fileops run build",
+    "build:pixel": "npm --prefix apps/pixel run build",
+    "build:pdf": "npm --prefix apps/pdf-studio run build",
+    "build:harvester": "npm --prefix apps/harvester run build",
+    "build:clean-ai": "npm --prefix apps/clean-ai run build"
   },
   "dependencies": {
     "cors": "^2.8.5",
