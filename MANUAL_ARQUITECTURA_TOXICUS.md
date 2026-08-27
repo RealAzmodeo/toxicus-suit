@@ -1,60 +1,62 @@
 # Manual Maestro de Arquitectura e Interoperabilidad: Ecosistema Toxicus
 
-Bienvenido al **Estándar Oficial de Arquitectura, Diseño e Interoperabilidad de Toxicus Suite**. Este documento es la **Guía Única de Verdad** para el desarrollo, diseño, desacoplamiento y expansión de todas las aplicaciones que componen la familia Toxicus.
+Bienvenido al **Estandar Oficial de Arquitectura, Diseno e Interoperabilidad de Toxicus Suite**. Este documento es la **Guia Unica de Verdad** para el desarrollo, diseno, desacoplamiento y expansion de todas las aplicaciones que componen la familia Toxicus.
 
-Cualquier aplicación existente o de nueva creación dentro del ecosistema Toxicus **debe cumplir al 100%** con las reglas, tokens de diseño, contratos de datos y protocolos descritos en este manual.
+Cualquier aplicacion existente o de nueva creacion dentro del ecosistema Toxicus **debe cumplir al 100%** con las reglas, tokens de diseno, contratos de datos y protocolos descritos en este manual.
 
 ---
 
-## 🧭 Índice General
-1. [Filosofía del Ecosistema y Principios Rectores](#1-filosofía-del-ecosistema-y-principios-rectores)
+## Indice General
+1. [Filosofia del Ecosistema y Principios Rectores](#1-filosofia-del-ecosistema-y-principios-rectores)
 2. [Arquitectura General y Mapa de Aplicaciones](#2-arquitectura-general-y-mapa-de-aplicaciones)
-3. [Sistema de Diseño: Dark Vintage Laboratory (UI Bible)](#3-sistema-de-diseño-dark-vintage-laboratory-ui-bible)
-4. [Protocolo de Interoperabilidad (Pase de Testigo)](#4-protocolo-de-interoperabilidad-pase-de-testigo)
-5. [Libro de Historial Global Reversible (Audit & Undo)](#5-libro-de-historial-global-reversible-audit--undo)
-6. [Resiliencia de Archivos en Windows (Safe Windows FS)](#6-resiliencia-de-archivos-en-windows-safe-windows-fs)
-7. [Contratos de Datos y Esquemas JSON](#7-contratos-de-datos-y-esquemas-json)
-8. [Plantilla Boilerplate para Crear una Nueva App Toxicus](#8-plantilla-boilerplate-para-crear-una-nueva-app-toxicus)
+3. [Sistema de Diseno: Dark Vintage Laboratory (UI Bible)](#3-sistema-de-diseno-dark-vintage-laboratory-ui-bible)
+4. [Protocolo de Interoperabilidad y Flujo Continuo (Seamless Pipeline)](#4-protocolo-de-interoperabilidad-y-flujo-continuo-seamless-pipeline)
+5. [Motor Toxicus Brain y Wiki de Conocimiento Local](#5-motor-toxicus-brain-y-wiki-de-conocimiento-local)
+6. [Libro de Historial Global Reversible (Audit & Undo)](#6-libro-de-historial-global-reversible-audit--undo)
+7. [Resiliencia de Archivos en Windows (Safe Windows FS)](#7-resiliencia-de-archivos-en-windows-safe-windows-fs)
+8. [Contratos de Datos y Esquemas JSON](#8-contratos-de-datos-y-esquemas-json)
+9. [Plantilla Boilerplate para Crear una Nueva App Toxicus](#9-plantilla-boilerplate-para-crear-una-nueva-app-toxicus)
 
 ---
 
-## 1. Filosofía del Ecosistema y Principios Rectores
+## 1. Filosofia del Ecosistema y Principios Rectores
 
 ### 1.1 De Monolito Sobrecargado a Ecosistema Federado
-El ecosistema Toxicus abandona el modelo de "aplicación gigante todo en uno" y adopta el modelo de **herramientas modulares de alta precisión**:
-- Cada aplicación tiene una **única responsabilidad bien delimitada**.
+El ecosistema Toxicus abandona el modelo de "aplicacion gigante todo en uno" y adopta el modelo de **herramientas modulares de alta precision**:
+- Cada aplicacion tiene una **unica responsabilidad bien delimitada**.
 - Las aplicaciones no cargan dependencias que no necesitan (por ejemplo, el renombrador no carga el motor de PDF ni Puppeteer).
-- Si una herramienta compleja (como el navegador o la IA) se detiene, las demás herramientas continúan funcionando con total normalidad.
+- Si una herramienta compleja (como el navegador o la IA) se detiene, las demas herramientas continuan funcionando con total normalidad.
+- Los archivos viajan de una aplicacion a otra mediante el **Pase de Testigo (Handoff Protocol)** y la **Cadena de Acciones (Pipeline Actions)** con un solo clic.
 
 ### 1.2 Las 10 Reglas de Oro de Toxicus
 1. **Identidad Visual Innegociable:** Todas las interfaces usan la paleta *Dark Vintage Laboratory* (`#11130E` / `#181B14`) con acento *Toxic Arsenic* (`#7FA028`).
-2. **Cero Emojis:** Prohibido el uso de caracteres emoji. La iconografía es 100% vectorial con la biblioteca **Lucide SVG**.
-3. **Cero Diálogos Nativos:** Prohibido el uso de `alert()`, `prompt()` o `confirm()`. Se utilizan exclusivamente modales oscuros con desenfoque de fondo (*Dark Overlay Modals*).
-4. **Toxic Arsenic Plano:** El color `#7FA028` se usa plano y nítido. Se prohíben halos fluorescentes difusos o resplandores excesivos. El texto sobre verde arsénico es siempre oscuro (`#0E1206`) y en negrita.
-5. **Alineación Horizontal de Chips y Badges:** Todos los chips de estado, variables, categorías y tipos se alinean en una sola línea horizontal (`align-items: center; gap: 4px;`).
-6. **Secciones Plegables con Resumen Dinámico:** Toda sección colapsable incluye resumen monospaciado de parámetros cuando se encuentra cerrada.
-7. **Pase de Testigo Fluido:** Toda aplicación debe ser capaz de recibir y enviar carpetas y listas de archivos hacia otras apps mediante URL o argumentos de inicio.
-8. **Historial Reversible Obligatorio:** Toda operación que modifique o cree archivos en disco debe registrarse en el libro contable unificado (`toxicus-suite-history.json`) para permitir su reversión (*Undo*).
-9. **Resiliencia ante Bloqueos en Windows:** Toda operación de sistema de archivos debe manejar códigos de error `EBUSY`, `EPERM` y `EACCES` mediante reintentos exponenciales y respaldo atómico.
-10. **Persistencia Total del Estado:** Las aplicaciones deben recordar la última carpeta abierta, los ajustes seleccionados y el tema de color en `localStorage` o configuración local.
+2. **Cero Emojis:** Prohibido estrictamente el uso de caracteres emoji. La iconografia es 100% vectorial con la biblioteca **Lucide SVG**.
+3. **Cero Dialogos Nativos:** Prohibido el uso de `alert()`, `prompt()` o `confirm()`. Se utilizan exclusivamente modales oscuros con desenfoque de fondo (*Dark Overlay Modals*).
+4. **Toxic Arsenic Plano:** El color `#7FA028` se usa plano y nitido. Se prohiben halos fluorescentes difusos o resplandores excesivos. El texto sobre verde arsenico es siempre oscuro (`#0E1206`) y en negrita.
+5. **Alineacion Horizontal de Chips y Badges:** Todos los chips de estado, variables, categorias y tipos se alinean en una sola linea horizontal (`align-items: center; gap: 4px;`).
+6. **Secciones Plegables con Resumen Dinamico:** Toda seccion colapsable incluye resumen monospaciado de parametros cuando se encuentra cerrada.
+7. **Pase de Testigo y Cadena Fluida:** Toda aplicacion debe implementar recepcion automatica de archivos (`ToxicusHandoffReceiver`) y botonera de acciones posteriores (`ToxicusPipelineActions`).
+8. **Historial Reversible Obligatorio:** Toda operacion que modifique o cree archivos en disco debe registrarse en el libro contable unificado (`toxicus-suite-history.json`) para permitir su reversion (*Undo*).
+9. **Resiliencia ante Bloqueos en Windows:** Toda operacion de sistema de archivos debe manejar codigos de error `EBUSY`, `EPERM` y `EACCES` mediante reintentos exponenciales y respaldo atomico.
+10. **Persistencia Total del Estado:** Las aplicaciones deben recordar la ultima carpeta abierta, los ajustes seleccionados y el estado de la sesion de forma local.
 
 ---
 
 ## 2. Arquitectura General y Mapa de Aplicaciones
 
 El ecosistema se organiza en un **Monorepo Modular**:
-- `packages/toxicus-core`: Capa compartida (tokens de color, estilos CSS maestros, componentes React, utilidades de Windows FS y gestor de historial).
+- `packages/toxicus-core`: Capa compartida (tokens de color, estilos CSS maestros, componentes React, utilidades de Windows FS, gestor de historial y motor Brain).
 - `apps/`: Directorio que aloja cada una de las aplicaciones independientes.
 
 ```mermaid
 graph TD
-    Hub["🧭 Toxicus Hub (Puerto 3000)<br/>Panel de Mando, Explorador & Historial Global"]
+    Hub["[Icon: HardDrive] Toxicus Hub (Puerto 3000)<br/>Centro de Mando, Explorador, Brain Wiki & Historial"]
     
-    FileOps["📁 Toxicus FileOps (Puerto 3001)<br/>Batch Namer + Smart Sorter"]
-    Pixel["⚡ Toxicus Pixel (Puerto 3002)<br/>Size Reducer & Compresor Multihilo"]
-    CleanAI["✨ Toxicus Clean AI (Puerto 3005)<br/>Watermark Eraser + Inpainting IA"]
-    PDFStudio["📄 Toxicus PDF Studio (Puerto 3003)<br/>Visor, Editor de Páginas & Firmas"]
-    Harvester["🌐 Toxicus Harvester (Puerto 3004)<br/>Extractor y Descargador Web"]
+    FileOps["[Icon: Edit3] Toxicus FileOps (Puerto 3001)<br/>Batch Namer + Smart Sorter"]
+    Pixel["[Icon: Zap] Toxicus Pixel (Puerto 3002)<br/>Size Reducer, 9-Slice & POT Texturas"]
+    CleanAI["[Icon: Eraser] Toxicus Clean AI (Puerto 3005)<br/>Watermark Eraser + Inpainting IA"]
+    PDFStudio["[Icon: FileSignature] Toxicus PDF Studio (Puerto 3003)<br/>Visor, Editor de Paginas & Firmas"]
+    Harvester["[Icon: Globe] Toxicus Harvester (Puerto 3004)<br/>Extractor Universal Web con Login"]
 
     Hub --> FileOps
     Hub --> Pixel
@@ -62,12 +64,13 @@ graph TD
     Hub --> PDFStudio
     Hub --> Harvester
 
-    subgraph Core ["📦 packages/toxicus-core (Capa Compartida)"]
-        Tokens["🎨 Tokens de Diseño & CSS"]
-        UIComponents["🧩 UI Kit Canónico"]
-        HistoryManager["📜 Gestor de Historial & Undo"]
-        FsUtils["🛡️ Safe Windows FS (EBUSY Safe)"]
-        HandoffProtocol["🔄 Protocolo de Pase de Testigo"]
+    subgraph Core ["[Package] packages/toxicus-core (Capa Compartida)"]
+        Tokens["[Tokens] Diseno & CSS Lab"]
+        UIComponents["[UI Kit] Componentes Canonicos"]
+        HistoryManager["[Ledger] Gestor de Historial & Undo"]
+        BrainManager["[Brain] Indexador & Wiki Database"]
+        FsUtils["[FS Engine] Safe Windows FS"]
+        HandoffProtocol["[Protocol] Pase de Testigo & Pipeline"]
     end
 
     FileOps --- Core
@@ -78,197 +81,207 @@ graph TD
 ```
 
 ### Tabla de Aplicaciones Oficiales
-| Aplicación | Directorio | Puerto UI | Backend / Motor | Propósito Principal |
+| Aplicacion | Directorio | Puerto UI | Backend / Motor | Proposito Principal |
 | :--- | :--- | :--- | :--- | :--- |
-| **Toxicus Hub** | `apps/hub` | `3000` | Node.js Express | Centro de mando, explorador, historial global y lanzador. |
-| **Toxicus FileOps** | `apps/fileops` | `3001` | Node.js Express | Renombrador masivo y clasificador inteligente de archivos. |
-| **Toxicus Pixel** | `apps/pixel` | `3002` | Node.js + Sharp + Workers | Compresor de imágenes multihilo y optimizador gráfico. |
-| **Toxicus PDF Studio** | `apps/pdf-studio` | `3003` | Node.js + PDF-Lib + PDF.js | Visor, editor de páginas, conversión y panel de firmas. |
-| **Toxicus Harvester** | `apps/harvester` | `3004` | Node.js + Puppeteer | Extractor automatizado de contenido web e Instagram. |
-| **Toxicus Clean AI** | `apps/clean-ai` | `3005` | Node.js + Python Daemon (`5005`) | Limpiador inteligente de marcas de agua con IA. |
+| **Toxicus Hub** | `apps/hub` | `3000` | Node.js Express (`:3010`) | Centro de mando, explorador de archivos, Brain Wiki y auditoria global. |
+| **Toxicus FileOps** | `apps/fileops` | `3001` | Node.js Express (`:3011`) | Renombrador masivo con tokens dinamicos y clasificador por metadatos/IA. |
+| **Toxicus Pixel** | `apps/pixel` | `3002` | Node.js + Sharp Workers (`:3012`) | Compresor de imagenes multihilo, editor 9-Slice y texturas POT. |
+| **Toxicus PDF Studio** | `apps/pdf-studio` | `3003` | Node.js + PDF-Lib (`:3013`) | Visor, editor de paginas, formularios AcroForms y firmas digitales. |
+| **Toxicus Harvester** | `apps/harvester` | `3004` | Node.js + Puppeteer (`:3014`) | Extractor web universal con login, multi-formato y resumenes de articulos. |
+| **Toxicus Clean AI** | `apps/clean-ai` | `3005` | Node.js (`:3015`) + Python Daemon (`:5005`) | Limpiador inteligente de marcas de agua y firmas con IA aislada. |
 
 ---
 
-## 3. Sistema de Diseño: Dark Vintage Laboratory (UI Bible)
+## 3. Sistema de Diseno: Dark Vintage Laboratory (UI Bible)
 
-Este sistema de diseño es exactamente idéntico al utilizado en **ComfyUI Toxicus Toolkit**.
+Este sistema de diseno es exactamente identico al utilizado en **ComfyUI Toxicus Toolkit**.
 
 ### 3.1 Tokens Maestros de Color
 
 ```css
 :root {
   /* Elevaciones de Superficie (Dark Vintage Laboratory) */
-  --canvas-bg: #11130E;               /* Fondo principal de pantalla / canvas */
-  --node-bg-primary: #181B14;         /* Fondo de ventanas y paneles base */
-  --node-bg-surface: #22261C;         /* Tarjetas de módulos y filas */
-  --node-bg-sunken: #11180E;          /* Pozos hundidos y zonas de preview */
-  --input-bg: #141C10;                /* Fondo verde laboratorio de inputs */
-  --input-border: #2E3A24;           /* Borde olivo sutil de inputs */
-  --node-border-default: #2E3326;     /* Líneas divisorias y bordes de 1px */
-  --node-border-focused: #7FA028;     /* Borde enfocado / activo */
+  --tox-bg-canvas: #11130E;        /* Fondo principal de aplicacion */
+  --tox-surface-1: #181B14;        /* Tarjetas, paneles principales y barras */
+  --tox-surface-2: #22261C;        /* Secciones secundarias y filas */
+  --tox-surface-3: #2E3326;        /* Bordes sutiles y divisores */
+  --tox-input-bg: #141C10;         /* Fondo de cajas de texto e inputs */
+  --tox-input-border: #2E3A24;     /* Borde base de inputs */
 
-  /* Acento Maestro Primario */
-  --toxic-accent: #7FA028;            /* Verde Arsénico Primario */
-  --toxic-accent-hover: #8EB32D;      /* Estado hover de acento */
-  --toxic-dark-text: #0E1206;         /* Texto oscuro de máximo contraste sobre verde */
+  /* Acentos de Toxicus */
+  --tox-accent: #7FA028;           /* Toxic Arsenic (Acento principal plano) */
+  --tox-accent-hover: #8EB32D;     /* Toxic Arsenic Hover */
+  --tox-accent-contrast: #0E1206;  /* Texto oscuro sobre acento verde */
+  --tox-accent-soft: #2E3A14;      /* Fondo tenue verde para badges */
 
-  /* Acentos de Datos y Badges */
-  --accent-verdigris: #4B7D7E;        /* Cardenillo / Boticario (Imágenes / Enlaces) */
-  --accent-amber: #C66B27;            /* Ámbar Oxidado (Modelos / Advertencias) */
-  --accent-red: #B84335;              /* Rojo Oxidado (Errores / Destructivo) */
-  --accent-ochre: #D99B26;            /* Ocre Cálido (Texto / Prompt) */
+  /* Paleta Complementaria de Laboratorio */
+  --tox-verdigris: #4B7D7E;        /* Azul Cobre / Datos & Metadatos */
+  --tox-amber: #C66B27;            /* Ambar Vintage / Alertas & Audio */
+  --tox-rust: #B84335;             /* Oxido / Errores & Conflictos */
 
-  /* Tipografía */
-  --text-heading: #FAF6ED;            /* Marfil Nítido (Títulos principales) */
-  --text-body: #D6CEBE;               /* Crema Vintage (Texto normal) */
-  --text-muted: #787D6B;              /* Gris Pizarra Olivo (Textos secundarios) */
-  --text-code: #A6C758;               /* Monospaciado (Rutas, tamaños, códigos) */
+  /* Tipografia y Textos */
+  --tox-text-primary: #FAF6ED;     /* Titulos y texto principal */
+  --tox-text-body: #D6CEBE;        /* Texto de lectura */
+  --tox-text-muted: #787D6B;       /* Etiquetas, fechas y texto secundario */
 }
 ```
 
-### 3.2 Componentes Canónicos del UI Kit
-1. **Botón Primario (`.toxic-btn-primary`):**
-   - Fondo: `#7FA028` (Toxic Arsenic).
-   - Texto: `#0E1206` (Oscuro, `font-weight: 800`).
-   - Sin halos de luz ni sombras difusas.
-2. **Interruptor de Modos / Píldora (`.toxic-segment-switch`):**
-   - Pista contenedora: `#181B14` con borde `1px solid #2E3326`.
-   - Opción inactiva: `#22261C` con texto `#787D6B`.
-   - Opción activa: `#7FA028` con texto `#0E1206` y `font-weight: 800`.
-3. **Control Deslizante con Riel y Badge (`.toxic-track-slider`):**
-   - Fila 1: Etiqueta en `#787D6B` en mayúsculas pequeñas.
-   - Fila 2: Riel con relleno `#7FA028` y caja numérica monospaciada en el extremo derecho. Al hacer clic se abre el modal numérico; al arrastrar ajusta el valor en vivo.
-4. **Badges de Categoría y Metadatos:**
-   - `[VAR]`: Fondo `#2E3A14`, Borde `#7FA028`, Texto `#C2E26E`.
-   - `[NODE]`: Fondo `#1A2F30`, Borde `#4B7D7E`, Texto `#7EC2C4`.
-   - `[DANGER]`: Fondo `#381614`, Borde `#B84335`, Texto `#F28D80`.
-   - `[WARNING]`: Fondo `#382313`, Borde `#C66B27`, Texto `#F0A162`.
+### 3.2 Iconografia Oficial (Lucide SVG)
+La suite utiliza exclusivamente iconos SVG de **Lucide React**. Queda terminantemente prohibido el uso de emojis en cualquier componente, boton, titulo o mensaje de estado.
+
+| Concepto | Icono Lucide Oficial | Codigo JSX |
+| :--- | :--- | :--- |
+| **Explorador & Hub** | `HardDrive` | `<HardDrive className="w-4 h-4 text-[#7FA028]" />` |
+| **Renombrar** | `Edit3` | `<Edit3 className="w-4 h-4 text-[#7FA028]" />` |
+| **Organizar / Carpetas** | `FolderTree` | `<FolderTree className="w-4 h-4 text-[#7FA028]" />` |
+| **Optimizar / Pixel** | `Zap` | `<Zap className="w-4 h-4 text-[#7FA028]" />` |
+| **Limpieza IA** | `Eraser` | `<Eraser className="w-4 h-4 text-[#7FA028]" />` |
+| **PDF & Firmas** | `FileSignature` | `<FileSignature className="w-4 h-4 text-[#7FA028]" />` |
+| **Web & Extractor** | `Globe` | `<Globe className="w-4 h-4 text-[#7FA028]" />` |
+| **Brain & Wiki** | `Brain` | `<Brain className="w-4 h-4 text-[#7FA028]" />` |
+| **Camara EXIF** | `Camera` | `<Camera className="w-4 h-4 text-[#4B7D7E]" />` |
+| **Audio ID3** | `Music` | `<Music className="w-4 h-4 text-[#C66B27]" />` |
+| **Modelo ComfyUI** | `Bot` | `<Bot className="w-4 h-4 text-[#D99B26]" />` |
 
 ---
 
-## 4. Protocolo de Interoperabilidad (Pase de Testigo)
+## 4. Protocolo de Interoperabilidad y Flujo Continuo (Seamless Pipeline)
 
-Las aplicaciones de Toxicus nunca están aisladas: cooperan pasándose el contexto de trabajo con un clic.
+### 4.1 La Cinta Transportadora de Toxicus
+Cualquier accion finalizada en una herramienta debe permitir continuar el procesamiento en otra herramienta con 1 solo clic.
 
-### 4.1 Protocolo de Entrada por URL / Argumentos
-Cualquier app de Toxicus acepta parámetros estándar al iniciarse o al recibir una petición web:
-```text
-http://localhost:[PUERTO]/?folder=[RUTA_ABSOLUTA]&files=[LISTA_SEPARADA_POR_COMAS]&action=[ACCION_OPCIONAL]
+```mermaid
+graph LR
+    Harvester["[Icon: Globe] Harvester<br/>Descarga Universal"] -->|"1 Clic: Limpiar IA"| CleanAI["[Icon: Eraser] Clean AI<br/>Elimina Marcas"]
+    CleanAI -->|"1 Clic: Optimizar"| Pixel["[Icon: Zap] Pixel<br/>Comprime & POT"]
+    Pixel -->|"1 Clic: Renombrar"| FileOps["[Icon: Edit3] FileOps<br/>Organiza & Renombra"]
+    FileOps -->|"1 Clic: Indexar"| Brain["[Icon: Brain] Toxicus Brain<br/>Guarda en Wiki"]
 ```
 
-**Ejemplo real:**
-- Desde el **Hub**, el usuario selecciona 3 imágenes y hace clic en *"Enviar a Toxicus Pixel"*:
-  `http://localhost:3002/?folder=D:/Fotos/Proyectos&files=render_01.png,render_02.png&action=compress`
-- **Toxicus Pixel** arranca o navega a esa URL, fija automáticamente la carpeta `D:/Fotos/Proyectos`, marca los dos archivos indicados y preconfigura el panel de compresión.
+### 4.2 Componente `ToxicusPipelineActions`
+Aparece automaticamente tras completar un lote de trabajo ofreciendo los siguientes pasos recomendados.
 
-### 4.2 Menú de Handoff Unificado (Componente `ToxicusHandoffBar`)
-Todas las aplicaciones incluyen en su barra de herramientas el menú desplegable *"Abrir en otra herramienta Toxicus..."*:
-- 📁 Abrir en **Toxicus FileOps** (para renombrar o mover).
-- ⚡ Abrir en **Toxicus Pixel** (para comprimir o redimensionar).
-- ✨ Abrir en **Toxicus Clean AI** (para quitar marcas de agua).
-- 📄 Abrir en **Toxicus PDF Studio** (si contiene documentos PDF).
-- 🌐 Abrir en **Toxicus Harvester** (para descargar recursos asociados).
+```jsx
+import ToxicusPipelineActions from '../../../packages/toxicus-core/components/ToxicusPipelineActions';
+
+// Ejemplo de integracion tras completar una operacion:
+{isCompleted && (
+  <ToxicusPipelineActions
+    currentAppId="harvester"
+    folderPath={destinationFolder}
+    files={downloadedFilesList}
+    title="Cadena de Procesamiento Posterior"
+    subtitle="Envia los archivos descargados al siguiente paso con 1 clic"
+  />
+)}
+```
+
+### 4.3 Componente `ToxicusHandoffReceiver`
+Banner superior que avisa a la aplicacion receptora de la llegada de archivos precargados:
+
+```jsx
+import ToxicusHandoffReceiver from '../../../packages/toxicus-core/components/ToxicusHandoffReceiver';
+
+{receivedHandoff && (
+  <ToxicusHandoffReceiver
+    fileCount={receivedHandoff.count}
+    folderPath={receivedHandoff.folder}
+    actionLabel="Ejecutar Accion Inmediata"
+    onAccept={handleStartProcessing}
+    onDismiss={() => setReceivedHandoff(null)}
+  />
+)}
+```
 
 ---
 
-## 5. Libro de Historial Global Reversible (Audit & Undo)
+## 5. Motor Toxicus Brain y Wiki de Conocimiento Local
 
-Toda modificación en el disco duro se registra de forma obligatoria en el archivo único:
-`C:\Users\Germán\.gemini\antigravity\toxicus-suite-history.json`
+El motor **Toxicus Brain** (`packages/toxicus-core/brainManager.js`) almacena articulos, fuentes web, autores, resumenes y notas personales en `toxicus-brain-wiki.json`.
 
-### 5.1 Estructura Estándar de un Registro de Historial
+### 5.1 Estructura de un Articulo en Toxicus Brain
 ```json
 {
-  "id": "rename_1740685000_a8f9d",
+  "id": "wiki_1787860900_abc12",
+  "title": "Tutorial de Arquitectura de Texturas POT",
+  "sourceUrl": "https://artstation.com/artwork/example",
+  "domain": "artstation.com",
+  "author": "Concept Artist",
+  "description": "Guia de optimizacion de sprites y potencia de dos.",
+  "summary": "Resumen automatico extraido durante el scrapeo...",
+  "notes": "## Mis Notas Personales\n- Recordar aplicar 9-slice en botones.",
+  "tags": ["Web Scrapes", "Design Assets"],
+  "directory": "D:/Proyectos/Descargas/Artstation_Pack",
+  "assets": [
+    { "filename": "Image_001.png", "type": "image", "path": "D:/..." },
+    { "filename": "Doc_01_Manual.pdf", "type": "document", "path": "D:/..." }
+  ],
+  "createdAt": "2026-08-27T22:30:00.000Z",
+  "updatedAt": "2026-08-27T22:35:00.000Z"
+}
+```
+
+---
+
+## 6. Libro de Historial Global Reversible (Audit & Undo)
+
+Todas las operaciones de renombrado, clasificacion, compresion o descarga registran un asiento en `toxicus-suite-history.json`.
+
+### 6.1 Formato de Registro de Historial
+```json
+{
+  "id": "hist_1787860207664_zagbp",
+  "timestamp": "2026-08-27T21:50:07.664Z",
   "appName": "Toxicus FileOps",
   "type": "rename",
-  "timestamp": "2026-08-27T21:50:00.000Z",
-  "directory": "D:/Fotos/Vacaciones",
+  "directory": "D:/Proyectos/Assets",
+  "undone": false,
   "operations": [
     {
-      "source": "D:/Fotos/Vacaciones/IMG_001.JPG",
-      "target": "D:/Fotos/Vacaciones/Playa_001.JPG",
-      "oldName": "IMG_001.JPG",
-      "newName": "Playa_001.JPG"
+      "source": "D:/Proyectos/Assets/raw_001.png",
+      "target": "D:/Proyectos/Assets/2026-08-27_Sprite_001.png"
     }
-  ],
-  "settings": { "prefix": "Playa_", "padding": 3 },
-  "undone": false
+  ]
 }
 ```
 
-### 5.2 Tipos de Operaciones Soportadas para Deshacer (Undo)
-- **`rename`:** Vuelve a colocar los nombres originales en orden inverso (mediante puente temporal `.tmp` para evitar colisiones).
-- **`compress`:** Si se guardó en subcarpeta `compressed/`, elimina los comprimidos; si fue sobreescritura con backup, restaura desde `.originals/`.
-- **`sort`:** Devuelve los archivos movidos a sus carpetas de origen.
-- **`watermark_cleaner`:** Elimina las imágenes limpiadas generadas en la subcarpeta `Limpias_Sin_Marcas/`.
-- **`pdf_edit`:** Restaura la versión previa del PDF si existe respaldo.
-
 ---
 
-## 6. Resiliencia de Archivos en Windows (Safe Windows FS)
+## 7. Resiliencia de Archivos en Windows (Safe Windows FS)
 
-En sistemas Windows, los archivos pueden quedar temporalmente bloqueados por indexadores de búsqueda, antivirus o el explorador (`EBUSY`, `EPERM`, `EACCES`).
-
-Todas las aplicaciones deben utilizar la función canónica `safeWindowsRename` o `safeWindowsMove` del paquete compartido `toxicus-core`:
+Para evitar bloqueos por parte del indexador de Windows o el Explorador de Archivos (`EBUSY` / `EPERM`), toda operacion de renombrado o movimiento utiliza `safeWindowsRename`:
 
 ```javascript
-// toxicus-core/fsUtils.js
-export async function safeWindowsRename(src, dest, maxRetries = 5, delayMs = 150) {
-  const destDir = path.dirname(dest);
-  if (!fs.existsSync(destDir)) {
-    fs.mkdirSync(destDir, { recursive: true });
-  }
+import { safeWindowsRename } from '../../packages/toxicus-core/fsUtils.js';
 
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      await fs.promises.rename(src, dest);
-      return true;
-    } catch (err) {
-      if ((err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES') && attempt < maxRetries) {
-        await new Promise(r => setTimeout(r, delayMs * attempt));
-        continue;
-      }
-      // Respaldo atómico: Copiar + Eliminar
-      try {
-        await fs.promises.copyFile(src, dest);
-        await new Promise(r => setTimeout(r, 100));
-        await fs.promises.unlink(src).catch(() => {});
-        return true;
-      } catch (copyErr) {
-        if (attempt === maxRetries) throw err;
-        await new Promise(r => setTimeout(r, delayMs * attempt));
-      }
-    }
-  }
-  return false;
-}
+// Ejecuta hasta 5 reintentos con backoff exponencial y respaldo atomico
+await safeWindowsRename(sourcePath, targetPath);
 ```
 
 ---
 
-## 7. Contratos de Datos y Esquemas JSON
+## 8. Contratos de Datos y Esquemas JSON
 
-### 7.1 Esquema de Escaneo de Archivos (`/api/scan`)
+### 8.1 Esquema de Escaneo de Archivos (`/api/scan`)
 ```json
 {
-  "directory": "D:/Proyectos/Fotos",
+  "directory": "D:/Proyectos/Assets",
   "files": [
     {
-      "name": "subcarpeta/imagen.png",
-      "fileName": "imagen.png",
-      "baseName": "imagen",
+      "name": "render_01.png",
+      "fileName": "render_01.png",
+      "baseName": "render_01",
       "ext": ".png",
-      "size": 2458900,
-      "modified": "2026-08-27T18:20:00.000Z",
-      "category": "Images",
-      "absolutePath": "D:/Proyectos/Fotos/subcarpeta/imagen.png",
+      "size": 2450192,
+      "modified": "2026-08-27T20:15:30.000Z",
       "isImage": true,
+      "category": "Images",
+      "absolutePath": "D:/Proyectos/Assets/render_01.png",
       "metadata": {
         "dimensions": "1920x1080",
-        "cameraMake": "Sony",
-        "cameraModel": "ILCE-7M4",
-        "comfyModel": "sd_xl_base_1.0"
+        "cameraMake": "Canon",
+        "cameraModel": "EOS R5",
+        "comfyModel": "v1-5-pruned-emaonly.safetensors"
       }
     }
   ]
@@ -277,35 +290,21 @@ export async function safeWindowsRename(src, dest, maxRetries = 5, delayMs = 150
 
 ---
 
-## 8. Plantilla Boilerplate para Crear una Nueva App Toxicus
+## 9. Plantilla Boilerplate para Crear una Nueva App Toxicus
 
-Cuando vayas a crear una nueva aplicación (ejemplo: `Toxicus AudioLab` o `Toxicus MetadataFixer`), sigue estos **4 pasos exactos**:
+Para crear una nueva aplicacion compatible con Toxicus en 5 minutos:
 
-### Paso 1: Crear la estructura de carpetas
-```text
-apps/toxicus-nueva-app/
-├── package.json
-├── vite.config.js
-├── server.js
-├── run.bat
-├── index.html
-└── src/
-    ├── main.jsx
-    ├── App.jsx
-    └── index.css
-```
-
-### Paso 2: Configurar `package.json`
+1. **Crear directorio:** `apps/nueva-app/`
+2. **Crear `package.json`:**
 ```json
 {
   "name": "toxicus-nueva-app",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Nueva Herramienta Toxicus Ecosistema",
   "scripts": {
     "dev:server": "node server.js",
-    "dev:client": "vite",
-    "dev": "node server.js & vite",
+    "dev:client": "vite --port 3006",
+    "dev": "node server.js & vite --port 3006",
     "build": "vite build"
   },
   "dependencies": {
@@ -320,88 +319,33 @@ apps/toxicus-nueva-app/
   }
 }
 ```
-
-### Paso 3: Configurar el Header Estándar de Laboratorio en `App.jsx`
+3. **Importar estilos maestros en `src/index.css`:**
+```css
+@import "../../../packages/toxicus-core/toxicus_styles.css";
+```
+4. **Integrar componentes en `src/App.jsx`:**
 ```jsx
 import React, { useState, useEffect } from 'react';
-import { HardDrive, Sparkles, Folder, ArrowRight } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
+import ToxicusHandoffBar from '../../../packages/toxicus-core/components/ToxicusHandoffBar';
+import ToxicusHandoffReceiver from '../../../packages/toxicus-core/components/ToxicusHandoffReceiver';
+import ToxicusPipelineActions from '../../../packages/toxicus-core/components/ToxicusPipelineActions';
 
 export default function App() {
   const [folderPath, setFolderPath] = useState('');
-  
-  // 1. Escuchar parámetros de URL para Handoff (Pase de Testigo)
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const initialFolder = params.get('folder');
-    if (initialFolder) {
-      setFolderPath(initialFolder);
-    }
-  }, []);
-
   return (
-    <div className="min-h-screen bg-[#11130E] text-[#D6CEBE] flex flex-col font-sans">
-      {/* Header Canónico Toxicus Dark Lab */}
-      <header className="sticky top-0 z-40 bg-[#181B14] border-b border-[#2E3326] px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#22261C] border border-[#2E3326] flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-[#7FA028]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-extrabold text-lg text-[#FAF6ED] tracking-tight">Toxicus Nueva App</h1>
-                <span className="px-2 py-0.5 rounded-full bg-[#2E3A14] border border-[#7FA028] text-[#7FA028] font-mono text-[9px] font-bold uppercase">
-                  ECOSYSTEM v2.0
-                </span>
-              </div>
-              <span className="text-[11px] text-[#787D6B] font-mono uppercase tracking-wider">
-                Módulo Especializado Toxicus
-              </span>
-            </div>
-          </div>
-          {/* Selector de Carpeta */}
-          <div className="flex items-center gap-2">
-            <input 
-              type="text" 
-              value={folderPath} 
-              onChange={(e) => setFolderPath(e.target.value)}
-              className="bg-[#141C10] border border-[#2E3A24] text-[#FAF6ED] px-3 py-2 rounded-xl text-xs font-mono w-96 focus:outline-none focus:border-[#7FA028]"
-              placeholder="Ruta de la carpeta de trabajo..."
-            />
-          </div>
-        </div>
-      </header>
-
-      {/* Contenido Principal del Módulo */}
-      <main className="max-w-7xl mx-auto w-full p-6 flex-1">
-        <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
-          <h2 className="text-[#FAF6ED] font-bold text-base mb-2">Área de Trabajo</h2>
-          <p className="text-xs text-[#787D6B]">Controles específicos de la nueva aplicación...</p>
-        </div>
-      </main>
+    <div className="min-h-screen bg-[#11130E] text-[#D6CEBE]">
+      {/* Contenido de la aplicacion */}
     </div>
   );
 }
 ```
-
-### Paso 4: Crear el archivo de inicio `run.bat`
+5. **Crear `run.bat`:**
 ```bat
 @echo off
 title Toxicus Nueva App
-echo ========================================================
-echo   Iniciando Toxicus Nueva App - Dark Vintage Lab
-echo ========================================================
 start cmd /k "node server.js"
-start cmd /k "npx vite --port [PUERTO_ASIGNADO]"
-start http://localhost:[PUERTO_ASIGNADO]
+start cmd /k "npx vite --port 3006"
+timeout /t 2 >nul
+start http://localhost:3006
 ```
-
----
-
-## 9. Conclusión y Compromiso de Calidad
-
-Siguiendo este manual garantizamos:
-1. **Velocidad extrema:** Cada app carga en menos de 1 segundo sin consumir memoria innecesaria.
-2. **Coherencia total:** La misma experiencia de usuario, mismos colores y mismos atajos en todo el ecosistema.
-3. **Cero pérdida de datos:** Seguridad total en disco con historial reversible y protección ante archivos bloqueados en Windows.
-4. **Crecimiento escalable:** Cualquier nueva idea se convierte en una app lista para producción en minutos.

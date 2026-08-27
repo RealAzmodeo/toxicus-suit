@@ -5,6 +5,8 @@ import ToxicusSlider from '../../../packages/toxicus-core/components/ToxicusSlid
 import ToxicusSegmentedSwitch from '../../../packages/toxicus-core/components/ToxicusSegmentedSwitch';
 import ToxicusBadge from '../../../packages/toxicus-core/components/ToxicusBadge';
 import ToxicusHandoffBar from '../../../packages/toxicus-core/components/ToxicusHandoffBar';
+import ToxicusHandoffReceiver from '../../../packages/toxicus-core/components/ToxicusHandoffReceiver';
+import ToxicusPipelineActions from '../../../packages/toxicus-core/components/ToxicusPipelineActions';
 
 export default function App() {
   const [folderPath, setFolderPath] = useState('');
@@ -12,6 +14,7 @@ export default function App() {
   const [scannedData, setScannedData] = useState({ directory: '', files: [] });
   const [selectedFiles, setSelectedFiles] = useState(new Set());
   const [toastNotification, setToastNotification] = useState(null);
+  const [receivedHandoff, setReceivedHandoff] = useState(null);
 
   // Cleaner settings
   const [removeText, setRemoveText] = useState(true);
@@ -28,6 +31,7 @@ export default function App() {
   const [previewData, setPreviewData] = useState(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [selectedPreviewFile, setSelectedPreviewFile] = useState(null);
+  const [batchCompleted, setBatchCompleted] = useState(false);
 
   // Before/After Compare Slider
   const [sliderPosition, setSliderPosition] = useState(50);
@@ -66,8 +70,15 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const initialFolder = params.get('folder') || 'd:/Proyectos/Antigravity Offline/toxicus-suit/test-watermark-samples';
+    const filesParam = params.get('files');
     setFolderPath(initialFolder);
     handleScan(initialFolder);
+
+    if (filesParam) {
+      const filesList = filesParam.split(',');
+      setSelectedFiles(new Set(filesList));
+      setReceivedHandoff({ count: filesList.length, folder: initialFolder });
+    }
   }, []);
 
   const handlePickFolder = async () => {
@@ -105,73 +116,77 @@ export default function App() {
   };
 
   const imageFiles = (scannedData.files || []).filter(f => f.isImage);
+  const targetFiles = selectedFiles.size > 0 
+    ? imageFiles.filter(f => selectedFiles.has(f.fileName || f.name))
+    : imageFiles;
 
   const handleGeneratePreview = async (file) => {
     setSelectedPreviewFile(file);
     setIsPreviewLoading(true);
     setPreviewData(null);
+
     try {
-      const res = await fetch('/api/watermark/preview', {
+      const res = await fetch('/api/watermark/clean-single', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          filePath: file.absolutePath,
-          settings: { removeText, removeSignatures, keywords, padding, format }
+          imagePath: file.absolutePath,
+          removeText,
+          removeSignatures,
+          keywords,
+          padding
         })
       });
+
       const data = await res.json();
       if (res.ok && data.success) {
         setPreviewData(data);
-        showToast('Vista previa generada con éxito');
+        showToast(`Detección completada: ${data.totalDetected} marcas encontradas.`);
       } else {
-        showToast(data.error || 'Error al generar vista previa', 'error');
+        showToast(data.error || 'Error al generar previsualización', 'error');
       }
     } catch (err) {
-      showToast(`Error: ${err.message}`, 'error');
+      showToast(`Error de conexión: ${err.message}`, 'error');
     } finally {
       setIsPreviewLoading(false);
     }
   };
 
-  const handleBatchClean = () => {
-    if (imageFiles.length === 0) return;
+  const handleRunBatchClean = async () => {
+    if (targetFiles.length === 0) return;
     setIsProcessing(true);
-    setCurrentProgress({ index: 0, total: imageFiles.length, filename: 'Iniciando IA...' });
-    setProcessedMap({});
+    setCurrentProgress({ current: 0, total: targetFiles.length, percent: 0, currentFile: 'Iniciando IA...' });
+    setBatchCompleted(false);
 
-    const filesParam = encodeURIComponent(JSON.stringify(imageFiles.map(f => f.fileName || f.name)));
-    const settingsParam = encodeURIComponent(JSON.stringify({
-      removeText, removeSignatures, keywords, padding, format, subfolderName
-    }));
+    try {
+      const res = await fetch('/api/watermark/clean-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          directory: folderPath,
+          files: targetFiles.map(f => f.name || f.fileName),
+          removeText,
+          removeSignatures,
+          keywords,
+          padding,
+          format,
+          subfolderName
+        })
+      });
 
-    const eventSource = new EventSource(`/api/watermark/clean-stream?directory=${encodeURIComponent(folderPath)}&filesJson=${filesParam}&settingsJson=${settingsParam}`);
-
-    eventSource.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === 'progress') {
-        setCurrentProgress({
-          index: data.index,
-          total: data.total,
-          filename: data.item.filename
-        });
-        setProcessedMap(prev => ({
-          ...prev,
-          [data.item.filename]: data.item
-        }));
-      } else if (data.type === 'complete') {
-        setIsProcessing(false);
-        setCurrentProgress(null);
-        showToast(`¡Proceso completado! ${data.cleanedCount} imágenes limpiadas.`);
-        eventSource.close();
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`¡Limpieza completada! Se procesaron ${data.processedCount} imágenes`);
+        setBatchCompleted(true);
         handleScan();
+      } else {
+        showToast(data.error || 'Error en proceso por lotes', 'error');
       }
-    };
-
-    eventSource.onerror = () => {
+    } catch (err) {
+      showToast(`Error: ${err.message}`, 'error');
+    } finally {
       setIsProcessing(false);
-      showToast('Error en la conexión con el motor de IA', 'error');
-      eventSource.close();
-    };
+    }
   };
 
   return (
@@ -181,6 +196,17 @@ export default function App() {
           <CheckCircle className="w-5 h-5 text-[#7FA028] shrink-0" />
           <span className="text-xs font-semibold">{toastNotification.message}</span>
         </div>
+      )}
+
+      {/* Received Handoff Notification */}
+      {receivedHandoff && (
+        <ToxicusHandoffReceiver
+          fileCount={receivedHandoff.count}
+          folderPath={receivedHandoff.folder}
+          actionLabel="Iniciar Limpieza IA"
+          onAccept={handleRunBatchClean}
+          onDismiss={() => setReceivedHandoff(null)}
+        />
       )}
 
       {/* Header */}
@@ -194,11 +220,11 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <h1 className="font-extrabold text-lg leading-none tracking-tight text-[#FAF6ED]">Toxicus Clean AI</h1>
                 <span className="px-2 py-0.5 rounded-full bg-[#2E3A14] border border-[#7FA028] text-[#7FA028] font-mono text-[9px] font-bold uppercase">
-                  AI v2.0
+                  v2.0
                 </span>
               </div>
               <span className="text-[11px] text-[#787D6B] font-mono tracking-wider uppercase">
-                Watermark & Signature Inpainter
+                Watermark &amp; Signature Eraser (AI Inpainting)
               </span>
             </div>
           </div>
@@ -210,7 +236,7 @@ export default function App() {
                 value={folderPath}
                 onChange={(e) => setFolderPath(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleScan()}
-                placeholder="Ruta de imágenes con marcas..."
+                placeholder="Ruta de imágenes..."
                 className="w-full bg-[#141C10] border border-[#2E3A24] text-[#FAF6ED] text-xs font-mono rounded-xl pl-3 pr-20 py-2 focus:outline-none focus:border-[#7FA028]"
               />
               <button
@@ -243,42 +269,48 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="max-w-7xl mx-auto w-full p-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: AI Settings (4 cols) */}
-        <div className="lg:col-span-4 space-y-4 bg-[#181B14] border border-[#2E3326] p-5 rounded-2xl shadow-xl h-fit">
-          <div className="flex items-center gap-2 pb-3 border-b border-[#2E3326]">
-            <Sparkles className="w-4 h-4 text-[#7FA028]" />
-            <h2 className="text-sm font-extrabold text-[#FAF6ED] uppercase tracking-wide">Motor de Limpieza IA</h2>
+        {/* Left Column: Controls (5 cols) */}
+        <div className="lg:col-span-5 space-y-4 bg-[#181B14] border border-[#2E3326] p-5 rounded-2xl shadow-xl h-fit">
+          <div className="flex items-center justify-between pb-3 border-b border-[#2E3326]">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#7FA028]" />
+              <h2 className="text-sm font-extrabold text-[#FAF6ED] uppercase tracking-wide">Detección de Marcas</h2>
+            </div>
+            <ToxicusBadge variant="toxic">IA LAAMA Engine</ToxicusBadge>
           </div>
 
+          {/* Toggles */}
           <div className="space-y-3">
             <ToxicusToggle
-              label="Eliminar Texto y Tipografías"
-              description="Detecta y remueve textos y logotipos superpuestos"
+              label="Eliminar Texto y Tipografía"
+              description="Detecta letras, tipografía flotante y URLs superpuestas"
               enabled={removeText}
               onChange={setRemoveText}
             />
 
             <ToxicusToggle
-              label="Eliminar Firmas de Autor"
-              description="Detecta trazos de firmas y marcas de esquinas"
+              label="Eliminar Firmas y Marcas de Agua"
+              description="Detecta logos semitransparentes, firmas artísticas y sellos"
               enabled={removeSignatures}
               onChange={setRemoveSignatures}
             />
           </div>
 
+          {/* Keywords */}
           <div>
-            <label className="text-[11px] font-mono text-[#787D6B] uppercase font-bold block mb-1">Palabras Clave (Keywords)</label>
+            <label className="text-[11px] font-mono text-[#787D6B] uppercase font-bold block mb-1">Palabras Clave Específicas</label>
             <input
               type="text"
               value={keywords}
               onChange={(e) => setKeywords(e.target.value)}
-              placeholder="Ej: gumzzz, watermark, copyright..."
-              className="w-full bg-[#141C10] border border-[#2E3A24] text-[#FAF6ED] text-xs font-mono rounded-xl px-3 py-2 focus:outline-none focus:border-[#7FA028]"
+              placeholder="Ej: gumzzz, watermark, preview..."
+              className="w-full bg-[#141C10] border border-[#2E3A24] text-[#FAF6ED] text-xs font-mono rounded-xl px-3 py-2"
             />
           </div>
 
+          {/* Padding Slider */}
           <ToxicusSlider
-            label="Margen de Inpainting (Padding)"
+            label="Margen de Seguridad (Padding)"
             value={padding}
             min={0}
             max={20}
@@ -287,20 +319,37 @@ export default function App() {
             onChange={setPadding}
           />
 
+          {/* Format */}
+          <div className="pt-2 border-t border-[#2E3326]">
+            <label className="text-[11px] font-mono text-[#787D6B] uppercase font-bold block mb-2">Formato de Salida</label>
+            <ToxicusSegmentedSwitch
+              options={[
+                { label: 'Original', value: 'original' },
+                { label: 'PNG', value: 'png' },
+                { label: 'JPEG', value: 'jpeg' }
+              ]}
+              activeValue={format}
+              onChange={setFormat}
+              className="w-full flex justify-between"
+            />
+          </div>
+
+          {/* Subfolder */}
           <div>
             <label className="text-[11px] font-mono text-[#787D6B] uppercase font-bold block mb-1">Subcarpeta de Salida</label>
             <input
               type="text"
               value={subfolderName}
               onChange={(e) => setSubfolderName(e.target.value)}
-              className="w-full bg-[#141C10] border border-[#2E3A24] text-[#FAF6ED] text-xs font-mono rounded-xl px-3 py-2 focus:outline-none focus:border-[#7FA028]"
+              className="w-full bg-[#141C10] border border-[#2E3A24] text-[#FAF6ED] text-xs font-mono rounded-xl px-3 py-2"
             />
           </div>
 
+          {/* CTA Run Batch */}
           <button
             type="button"
-            onClick={handleBatchClean}
-            disabled={isProcessing || imageFiles.length === 0}
+            onClick={handleRunBatchClean}
+            disabled={isProcessing || targetFiles.length === 0}
             className="w-full mt-4 py-3 rounded-xl bg-[#7FA028] text-[#0E1206] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[#8EB32D] transition-all disabled:opacity-50 cursor-pointer shadow-lg"
           >
             {isProcessing ? (
@@ -311,72 +360,78 @@ export default function App() {
             ) : (
               <>
                 <Eraser className="w-4 h-4" />
-                <span>Limpiar {imageFiles.length} Imágenes</span>
+                <span>Limpiar {targetFiles.length} Imágenes</span>
               </>
             )}
           </button>
         </div>
 
-        {/* Right Column: Live Compare & File List (8 cols) */}
-        <div className="lg:col-span-8 space-y-6">
-          {/* Interactive Before/After Visualizer */}
-          <div className="bg-[#181B14] border border-[#2E3326] p-5 rounded-2xl shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-[#2E3326]">
+        {/* Right Column: Preview & Interactive Slider & Pipeline Actions (7 cols) */}
+        <div className="lg:col-span-7 space-y-4 flex flex-col">
+          {/* Post-Process Pipeline Bar */}
+          {batchCompleted && (
+            <ToxicusPipelineActions
+              currentAppId="clean-ai"
+              folderPath={`${folderPath}/${subfolderName}`}
+              files={targetFiles.map(f => f.name || f.fileName)}
+              title="¡Limpieza IA Completada!"
+              subtitle="Continúa optimizando o renombrando las imágenes limpias"
+            />
+          )}
+
+          {/* Interactive Compare Box */}
+          <div className="bg-[#181B14] border border-[#2E3326] p-5 rounded-2xl shadow-xl flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-[#2E3326] mb-4">
               <div className="flex items-center gap-2">
                 <Eye className="w-4 h-4 text-[#7FA028]" />
                 <h3 className="text-sm font-extrabold text-[#FAF6ED] uppercase tracking-wide">
-                  Comparador Visual Antes / Después
+                  Comparador Antes / Después
                 </h3>
               </div>
-              {previewData && (
-                <ToxicusBadge variant="toxic">
-                  {previewData.detected} Marcas Removidas
-                </ToxicusBadge>
+              {selectedPreviewFile && (
+                <span className="text-xs font-mono text-[#787D6B] truncate max-w-xs">
+                  {selectedPreviewFile.fileName || selectedPreviewFile.name}
+                </span>
               )}
             </div>
 
             {previewData ? (
-              <div
-                ref={containerRef}
-                onMouseDown={() => setIsDragging(true)}
-                onTouchMove={(e) => e.touches[0] && handleSliderMove(e.touches[0].clientX)}
-                className="relative h-80 rounded-xl overflow-hidden bg-[#11180E] border border-[#2E3326] cursor-ew-resize select-none"
-              >
-                {/* Cleaned Image (Bottom Layer) */}
-                <img
-                  src={`/api/view-image?path=${encodeURIComponent(previewData.previewPath)}`}
-                  alt="Limpia"
-                  className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-                />
-
-                {/* Original Image with Clip Path (Top Layer) */}
+              <div className="space-y-3">
                 <div
-                  className="absolute inset-0 overflow-hidden pointer-events-none"
-                  style={{ width: `${sliderPosition}%` }}
+                  ref={containerRef}
+                  onMouseDown={() => setIsDragging(true)}
+                  onTouchMove={(e) => e.touches[0] && handleSliderMove(e.touches[0].clientX)}
+                  className="relative w-full h-[360px] rounded-xl overflow-hidden border border-[#2E3326] bg-[#0E1206] cursor-ew-resize select-none flex items-center justify-center"
                 >
                   <img
-                    src={`/api/view-image?path=${encodeURIComponent(previewData.originalPath)}`}
-                    alt="Original"
-                    className="absolute inset-0 w-full h-full object-contain pointer-events-none max-w-none"
-                    style={{ width: containerRef.current?.clientWidth || '100%' }}
+                    src={previewData.cleanedPreview}
+                    alt="Limpia"
+                    className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                   />
-                </div>
-
-                {/* Vertical Divider Needle */}
-                <div
-                  className="absolute top-0 bottom-0 w-0.5 bg-[#7FA028] pointer-events-none"
-                  style={{ left: `${sliderPosition}%` }}
-                >
-                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#7FA028] text-[#0E1206] flex items-center justify-center shadow-lg text-[10px] font-bold">
-                    ↔
+                  <div
+                    className="absolute inset-0 overflow-hidden pointer-events-none"
+                    style={{ width: `${sliderPosition}%` }}
+                  >
+                    <img
+                      src={previewData.originalPreview}
+                      alt="Original"
+                      className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+                      style={{ width: containerRef.current?.clientWidth || '100%', maxWidth: 'none' }}
+                    />
+                  </div>
+                  <div
+                    className="absolute top-0 bottom-0 w-0.5 bg-[#7FA028] pointer-events-none"
+                    style={{ left: `${sliderPosition}%` }}
+                  >
+                    <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#7FA028] text-[#0E1206] flex items-center justify-center font-bold text-[10px]">
+                      ↔
+                    </div>
                   </div>
                 </div>
 
-                <div className="absolute bottom-2 left-2 bg-black/70 px-2 py-1 rounded text-[10px] font-mono text-[#FAF6ED]">
-                  ORIGINAL
-                </div>
-                <div className="absolute bottom-2 right-2 bg-black/70 px-2 py-1 rounded text-[10px] font-mono text-[#7FA028]">
-                  LIMPIA (IA)
+                <div className="flex items-center justify-between text-xs font-mono text-[#787D6B]">
+                  <span>Marcas detectadas: <strong className="text-[#FAF6ED]">{previewData.totalDetected}</strong></span>
+                  <span className="text-[#7FA028] font-bold">Arrastra el divisor para comparar</span>
                 </div>
               </div>
             ) : (

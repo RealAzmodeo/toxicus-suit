@@ -6,6 +6,7 @@ import { exec } from 'child_process';
 import { harvestWebImages, openBrowserSession, downloadBatchImages, checkSessionStatus, clearSession } from './webHarvester.js';
 import { scanDirectorySafe } from '../../packages/toxicus-core/fsUtils.js';
 import { addHistoryRecord, getHistory, undoHistoryRecord } from '../../packages/toxicus-core/historyManager.js';
+import { indexArticleToBrain } from '../../packages/toxicus-core/brainManager.js';
 
 const app = express();
 const PORT = 3014; // Backend port for Harvester
@@ -64,7 +65,7 @@ app.post('/api/web-harvest/clear-session', (req, res) => {
   }
 });
 
-// Scan Web URL
+// Scan Any Web URL
 app.post('/api/web-harvest/scan', async (req, res) => {
   const { url, mode, scrollCount, scrollDelay, minWidth, minHeight, deepCrawlPosts, maxPostsToCrawl } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
@@ -86,11 +87,11 @@ app.post('/api/web-harvest/scan', async (req, res) => {
   }
 });
 
-// Open Browser Session (Login assistance)
+// Open Browser Session (Login assistance for ANY URL)
 app.post('/api/web-harvest/open-browser-session', async (req, res) => {
   const { url } = req.body;
   try {
-    const result = await openBrowserSession(url || 'https://www.instagram.com/accounts/login/');
+    const result = await openBrowserSession(url || 'https://www.google.com');
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -121,21 +122,25 @@ app.get('/api/web-harvest/proxy-image', async (req, res) => {
   }
 });
 
-// Download Batch Images
+// Download Batch Images, Documents & Media + Auto-Index to Brain
 app.post('/api/web-harvest/download-batch', async (req, res) => {
-  const { targetDirectory, images, options } = req.body;
-  if (!targetDirectory || !images || !Array.isArray(images) || images.length === 0) {
-    return res.status(400).json({ error: 'targetDirectory and images array required' });
+  const { targetDirectory, images, documents, media, article, options } = req.body;
+  if (!targetDirectory) {
+    return res.status(400).json({ error: 'targetDirectory is required' });
   }
 
   try {
     const downloadResult = await downloadBatchImages({
       targetDirectory,
-      images,
+      images: images || [],
+      documents: documents || [],
+      media: media || [],
+      article: article || null,
       options: options || {}
     });
 
     if (downloadResult.downloadedCount > 0) {
+      // 1. Add to Reversible History
       addHistoryRecord({
         appName: 'Toxicus Harvester',
         type: 'web_harvest',
@@ -147,6 +152,24 @@ app.post('/api/web-harvest/download-batch', async (req, res) => {
           filename: r.filename
         }))
       });
+
+      // 2. Index to Toxicus Brain Wiki
+      if (article) {
+        indexArticleToBrain({
+          title: article.title || 'Web Harvest Article',
+          sourceUrl: options?.sourceUrl || '',
+          directory: downloadResult.targetDirectory,
+          author: article.author || 'Web',
+          description: article.description || '',
+          summary: article.summary || '',
+          assets: downloadResult.results.filter(r => r.success).map(r => ({
+            filename: r.filename,
+            path: r.path,
+            type: r.type,
+            url: r.url
+          }))
+        });
+      }
     }
 
     res.json(downloadResult);
@@ -167,5 +190,5 @@ app.post('/api/history/undo', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`[Toxicus Harvester] Backend running at http://localhost:${PORT}`);
+  console.log(`[Toxicus Harvester] Universal Backend running at http://localhost:${PORT}`);
 });

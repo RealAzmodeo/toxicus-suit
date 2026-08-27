@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Folder, RefreshCw, HardDrive, Edit3, FolderTree, CheckCircle, ArrowRight, Sparkles, Info } from 'lucide-react';
 import ToxicusHandoffBar from '../../../packages/toxicus-core/components/ToxicusHandoffBar';
+import ToxicusHandoffReceiver from '../../../packages/toxicus-core/components/ToxicusHandoffReceiver';
+import ToxicusPipelineActions from '../../../packages/toxicus-core/components/ToxicusPipelineActions';
 import ToxicusSegmentedSwitch from '../../../packages/toxicus-core/components/ToxicusSegmentedSwitch';
 import BatchNamer from './components/BatchNamer';
 import SmartSorter from './components/SmartSorter';
@@ -14,6 +16,8 @@ export default function App() {
   const [selectedFiles, setSelectedFiles] = useState(new Set());
   const [toastNotification, setToastNotification] = useState(null);
   const [inspectingFile, setInspectingFile] = useState(null);
+  const [receivedHandoff, setReceivedHandoff] = useState(null);
+  const [operationCompleted, setOperationCompleted] = useState(false);
 
   const showToast = (message, type = 'info') => {
     setToastNotification({ message, type });
@@ -26,6 +30,12 @@ export default function App() {
     const filesParam = params.get('files');
     setFolderPath(initialFolder);
     handleScan(initialFolder, filesParam ? filesParam.split(',') : []);
+
+    if (filesParam) {
+      const filesList = filesParam.split(',');
+      setSelectedFiles(new Set(filesList));
+      setReceivedHandoff({ count: filesList.length, folder: initialFolder });
+    }
   }, []);
 
   const handlePickFolder = async () => {
@@ -76,6 +86,17 @@ export default function App() {
           <CheckCircle className="w-5 h-5 text-[#7FA028] shrink-0" />
           <span className="text-xs font-semibold">{toastNotification.message}</span>
         </div>
+      )}
+
+      {/* Received Handoff Notification */}
+      {receivedHandoff && (
+        <ToxicusHandoffReceiver
+          fileCount={receivedHandoff.count}
+          folderPath={receivedHandoff.folder}
+          actionLabel="Configurar Renombrado"
+          onAccept={() => setReceivedHandoff(null)}
+          onDismiss={() => setReceivedHandoff(null)}
+        />
       )}
 
       {/* Header */}
@@ -138,6 +159,17 @@ export default function App() {
 
       {/* Main Workspace */}
       <main className="max-w-7xl mx-auto w-full p-6 flex-1 flex flex-col gap-6">
+        {/* Post-Process Pipeline Bar */}
+        {operationCompleted && (
+          <ToxicusPipelineActions
+            currentAppId="fileops"
+            folderPath={folderPath}
+            files={files.map(f => f.fileName || f.name)}
+            title="¡Operación Completada con Éxito!"
+            subtitle="Los archivos han sido renombrados u organizados. Puedes continuar el flujo con 1 clic."
+          />
+        )}
+
         <div className="flex items-center justify-between">
           <ToxicusSegmentedSwitch
             options={[
@@ -158,7 +190,10 @@ export default function App() {
             <BatchNamer
               files={files}
               directory={folderPath}
-              onSuccess={() => handleScan()}
+              onSuccess={() => {
+                setOperationCompleted(true);
+                handleScan();
+              }}
               showToast={showToast}
               onInspectFile={(f) => setInspectingFile(f)}
             />
@@ -166,7 +201,10 @@ export default function App() {
             <SmartSorter
               files={files}
               directory={folderPath}
-              onSuccess={() => handleScan()}
+              onSuccess={() => {
+                setOperationCompleted(true);
+                handleScan();
+              }}
               showToast={showToast}
               onInspectFile={(f) => setInspectingFile(f)}
             />

@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { 
   HardDrive, Folder, RefreshCw, Grid, Layers, History, 
-  CheckCircle, Sparkles, Cpu, Activity, Info
+  CheckCircle, Sparkles, Cpu, Activity, Info, Brain
 } from 'lucide-react';
 import ToxicusSegmentedSwitch from '../../../packages/toxicus-core/components/ToxicusSegmentedSwitch';
 import ToxicusBadge from '../../../packages/toxicus-core/components/ToxicusBadge';
 import AppsLauncherGrid from './components/AppsLauncherGrid';
 import FileExplorer from './components/FileExplorer';
 import HistoryAudit from './components/HistoryAudit';
+import ToxicusWikiView from './components/ToxicusWikiView';
 import MetadataVisorModal from './components/MetadataVisorModal';
 
 export default function App() {
@@ -15,7 +16,7 @@ export default function App() {
   const [isScanning, setIsScanning] = useState(false);
   const [scannedData, setScannedData] = useState({ directory: '', files: [] });
   const [selectedFiles, setSelectedFiles] = useState(new Set());
-  const [activeTab, setActiveTab] = useState('apps'); // 'apps' | 'explorer' | 'history'
+  const [activeTab, setActiveTab] = useState('apps'); // 'apps' | 'explorer' | 'brain' | 'history'
   const [systemInfo, setSystemInfo] = useState(null);
   const [toastNotification, setToastNotification] = useState(null);
   const [inspectingFile, setInspectingFile] = useState(null);
@@ -26,11 +27,23 @@ export default function App() {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    if (tabParam && ['apps', 'explorer', 'brain', 'history'].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+    const folderParam = params.get('folder');
+    if (folderParam) {
+      setFolderPath(folderParam);
+      handleScan(folderParam);
+    } else {
+      handleScan(folderPath);
+    }
+
     fetch('/api/system-info')
       .then(res => res.json())
       .then(data => setSystemInfo(data))
       .catch(() => {});
-    handleScan(folderPath);
   }, []);
 
   const handlePickFolder = async () => {
@@ -116,7 +129,7 @@ export default function App() {
                 </span>
               </div>
               <span className="text-[11px] text-[#787D6B] font-mono tracking-wider uppercase">
-                Command Center &amp; Ecosystem Launcher
+                Command Center, Wiki &amp; Ecosystem Launcher
               </span>
             </div>
           </div>
@@ -160,9 +173,10 @@ export default function App() {
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <ToxicusSegmentedSwitch
             options={[
-              { label: 'Suite de Aplicaciones', value: 'apps' },
-              { label: 'Explorador de Archivos', value: 'explorer' },
-              { label: 'Historial & Auditoría Global', value: 'history' }
+              { label: 'Suite de Apps', value: 'apps' },
+              { label: 'Explorador', value: 'explorer' },
+              { label: 'Brain & Wiki', value: 'brain' },
+              { label: 'Historial', value: 'history' }
             ]}
             activeValue={activeTab}
             onChange={setActiveTab}
@@ -202,6 +216,12 @@ export default function App() {
               onToggleSelectAll={handleToggleSelectAll}
               onInspectFile={(f) => setInspectingFile(f)}
             />
+          </div>
+        )}
+
+        {activeTab === 'brain' && (
+          <div className="bg-[#181B14] border border-[#2E3326] rounded-2xl p-6 shadow-xl">
+            <ToxicusWikiView />
           </div>
         )}
 

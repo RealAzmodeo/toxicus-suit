@@ -6,6 +6,7 @@ import {
   Sliders, ShieldCheck, Key, Lock, ArrowRight, CheckCircle2,
   ChevronLeft, ChevronRight, HardDrive, Laptop, Grid, Info
 } from 'lucide-react';
+import ToxicusPipelineActions from '../../../../packages/toxicus-core/components/ToxicusPipelineActions';
 
 export default function WebHarvester({ defaultFolderPath, onScanFolderRequested, showToast }) {
   // Navigation & Scan State
@@ -898,23 +899,34 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
             )}
 
             {/* Completed Success Message with Quick Explorer Link */}
+            {/* Completed Success Message & Pipeline Actions Bar */}
             {downloadProgress.completed && (
-              <div className="p-3 rounded-xl bg-[#2E3A14] border border-[#7FA028] flex items-center justify-between gap-4 text-[#FAF6ED]">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-[var(--node-accent)] shrink-0" />
-                  <span className="text-xs font-semibold">
-                    ¡Descarga exitosa! Se guardaron {downloadProgress.current} imágenes en {downloadFolder}
-                  </span>
+              <div className="space-y-3 pt-2">
+                <div className="p-3 rounded-xl bg-[#2E3A14] border border-[#7FA028] flex items-center justify-between gap-4 text-[#FAF6ED]">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-5 h-5 text-[#7FA028] shrink-0" />
+                    <span className="text-xs font-semibold">
+                      ¡Descarga exitosa! Se guardaron {downloadProgress.current} archivos en {downloadFolder}
+                    </span>
+                  </div>
+                  {onScanFolderRequested && (
+                    <button
+                      type="button"
+                      onClick={() => onScanFolderRequested(downloadFolder)}
+                      className="px-3 py-1.5 rounded-lg bg-[#141C10] border border-[#7FA028] text-[#7FA028] hover:bg-[#7FA028] hover:text-[#0E1206] text-xs font-bold transition shrink-0"
+                    >
+                      Ver en File Hub
+                    </button>
+                  )}
                 </div>
-                {onScanFolderRequested && (
-                  <button
-                    type="button"
-                    onClick={() => onScanFolderRequested(downloadFolder)}
-                    className="px-3 py-1.5 rounded-lg bg-[#141C10] border border-[#7FA028] text-[var(--node-accent)] hover:bg-[var(--node-accent)] hover:text-[var(--node-accent-contrast)] text-xs font-bold transition shrink-0"
-                  >
-                    Ver en File Hub
-                  </button>
-                )}
+
+                <ToxicusPipelineActions
+                  currentAppId="harvester"
+                  folderPath={downloadFolder}
+                  files={scanResult?.images?.filter(img => selectedIds.has(img.id)).map(i => i.filename || i.name || 'Image.jpg') || []}
+                  title="Cadena de Procesamiento Posterior"
+                  subtitle="¿Qué deseas hacer ahora con los archivos descargados?"
+                />
               </div>
             )}
           </div>

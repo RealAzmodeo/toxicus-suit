@@ -9,6 +9,8 @@ import ToxicusToggle from '../../../packages/toxicus-core/components/ToxicusTogg
 import ToxicusSegmentedSwitch from '../../../packages/toxicus-core/components/ToxicusSegmentedSwitch';
 import ToxicusBadge from '../../../packages/toxicus-core/components/ToxicusBadge';
 import ToxicusHandoffBar from '../../../packages/toxicus-core/components/ToxicusHandoffBar';
+import ToxicusHandoffReceiver from '../../../packages/toxicus-core/components/ToxicusHandoffReceiver';
+import ToxicusPipelineActions from '../../../packages/toxicus-core/components/ToxicusPipelineActions';
 import ImageCompareModal from './components/ImageCompareModal';
 import NineSliceModal from './components/NineSliceModal';
 import ImageOverrideModal from './components/ImageOverrideModal';
@@ -19,6 +21,7 @@ export default function App() {
   const [scannedData, setScannedData] = useState({ directory: '', files: [] });
   const [selectedFiles, setSelectedFiles] = useState(new Set());
   const [toastNotification, setToastNotification] = useState(null);
+  const [receivedHandoff, setReceivedHandoff] = useState(null);
 
   // Profile presets
   const [activeProfile, setActiveProfile] = useState('balanced'); // 'balanced' | 'extreme' | 'lossless' | 'sprites'
@@ -214,6 +217,17 @@ export default function App() {
         </div>
       )}
 
+      {/* Received Handoff Notification */}
+      {receivedHandoff && (
+        <ToxicusHandoffReceiver
+          fileCount={receivedHandoff.count}
+          folderPath={receivedHandoff.folder}
+          actionLabel="Iniciar Compresión"
+          onAccept={handleCompress}
+          onDismiss={() => setReceivedHandoff(null)}
+        />
+      )}
+
       {/* Header */}
       <header className="sticky top-0 z-40 bg-[#181B14] border-b border-[#2E3326] px-6 py-4">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
@@ -272,9 +286,9 @@ export default function App() {
         </div>
       </header>
 
-      {/* Analytics & Savings Banner (If processed) */}
+      {/* Analytics & Savings Banner & Pipeline Actions (If processed) */}
       {results && results.length > 0 && (
-        <div className="bg-[#141C10] border-b border-[#2E3326] px-6 py-3">
+        <div className="bg-[#141C10] border-b border-[#2E3326] px-6 py-4 space-y-3">
           <div className="max-w-7xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-2">
@@ -292,6 +306,16 @@ export default function App() {
             <span className="text-[11px] font-mono text-[#787D6B]">
               {results.filter(r => r.success).length} de {results.length} procesadas
             </span>
+          </div>
+
+          <div className="max-w-7xl mx-auto">
+            <ToxicusPipelineActions
+              currentAppId="pixel"
+              folderPath={saveLocation === 'newFolder' ? `${folderPath}/compressed` : folderPath}
+              files={results.filter(r => r.success).map(r => r.outName || r.name)}
+              title="¡Optimización Completada!"
+              subtitle="Envía las imágenes optimizadas al siguiente paso"
+            />
           </div>
         </div>
       )}

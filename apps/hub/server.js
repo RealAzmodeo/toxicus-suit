@@ -6,6 +6,7 @@ import os from 'os';
 import { exec } from 'child_process';
 import { scanDirectorySafe } from '../../packages/toxicus-core/fsUtils.js';
 import { getHistory, undoHistoryRecord, readJsonFile, writeJsonFile, HISTORY_FILE, PRESETS_FILE } from '../../packages/toxicus-core/historyManager.js';
+import { readBrainData, indexArticleToBrain, saveBrainNotes, deleteBrainArticle, searchBrain } from '../../packages/toxicus-core/brainManager.js';
 
 const app = express();
 const PORT = 3010; // Backend port for Hub
@@ -90,6 +91,37 @@ app.delete('/api/history/:id', (req, res) => {
   const filtered = history.filter(h => h.id !== req.params.id);
   writeJsonFile(HISTORY_FILE, filtered);
   res.json({ success: true });
+});
+
+// Toxicus Brain & Wiki APIs
+app.get('/api/brain/articles', (req, res) => {
+  const query = req.query.q;
+  if (query) {
+    res.json(searchBrain(query));
+  } else {
+    res.json(readBrainData());
+  }
+});
+
+app.post('/api/brain/index', (req, res) => {
+  try {
+    const entry = indexArticleToBrain(req.body);
+    res.json({ success: true, entry });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/brain/notes', (req, res) => {
+  const { id, notes } = req.body;
+  if (!id) return res.status(400).json({ error: 'Article ID required' });
+  const result = saveBrainNotes(id, notes);
+  res.json(result);
+});
+
+app.delete('/api/brain/articles/:id', (req, res) => {
+  const result = deleteBrainArticle(req.params.id);
+  res.json(result);
 });
 
 // Presets APIs
