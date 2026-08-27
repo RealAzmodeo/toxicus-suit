@@ -13,6 +13,7 @@ import { fileURLToPath } from 'url';
 import { exec } from 'child_process';
 import { harvestWebImages, openBrowserSession, downloadBatchImages, findBrowserExecutable, checkSessionStatus, clearSession } from './webHarvester.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = 3000;
 
@@ -964,12 +965,201 @@ app.post('/api/web-harvest/download-batch', async (req, res) => {
   }
 });
 
+// Watermark & Signature Cleaner Endpoints
+const PYTHON_PATH = fs.existsSync('D:\\AI_generation\\ComfyUI-Easy-Install-2\\ComfyUI-Easy-Install\\python_embeded\\python.exe') 
+  ? 'D:\\AI_generation\\ComfyUI-Easy-Install-2\\ComfyUI-Easy-Install\\python_embeded\\python.exe' 
+  : 'python';
+const DAEMON_URL = 'http://127.0.0.1:5005';
+let daemonProcess = null;
+
+async function ensureWatermarkDaemon() {
+  try {
+    const res = await fetch(`${DAEMON_URL}/health`, { signal: AbortSignal.timeout(1500) });
+    if (res.ok) return true;
+  } catch (e) {}
+
+  // Spawn daemon in background
+  if (!daemonProcess) {
+    const daemonScript = path.join(__dirname, 'watermark_daemon.py');
+    console.log('[Server] Launching Watermark Inpainting Daemon in background...');
+    daemonProcess = exec(`"${PYTHON_PATH}" "${daemonScript}"`, { maxBuffer: 1024 * 1024 * 10 });
+    daemonProcess.on('exit', () => { daemonProcess = null; });
+  }
+
+  // Poll for health up to 5 seconds
+  for (let i = 0; i < 15; i++) {
+    await new Promise(r => setTimeout(r, 400));
+    try {
+      const res = await fetch(`${DAEMON_URL}/health`, { signal: AbortSignal.timeout(1000) });
+      if (res.ok) {
+        console.log('[Server] Watermark Daemon connected & ready!');
+        return true;
+      }
+    } catch (e) {}
+  }
+  return false;
+}
+
+// Auto-start daemon on boot
+ensureWatermarkDaemon().catch(e => console.warn('Daemon auto-start notice:', e.message));
+
+app.post('/api/watermark/preview', async (req, res) => {
+  const { filePath, settings = {} } = req.body;
+  if (!filePath || !fs.existsSync(filePath)) {
+    return res.status(400).json({ error: 'Valid filePath is required' });
+  }
+
+  await ensureWatermarkDaemon();
+
+  const previewDir = path.join(__dirname, '.preview_cache');
+  if (!fs.existsSync(previewDir)) fs.mkdirSync(previewDir, { recursive: true });
+
+  const ext = path.extname(filePath);
+  const previewOut = path.join(previewDir, `preview_${Date.now()}${ext}`);
+
+  try {
+    const daemonRes = await fetch(DAEMON_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_path: filePath,
+        output_path: previewOut,
+        settings: settings
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+
+    const result = await daemonRes.json();
+    if (!daemonRes.ok || !result.ok) {
+      return res.status(500).json({ error: result.error || 'Daemon inpaint error' });
+    }
+
+    res.json({
+      success: true,
+      previewPath: previewOut.replace(/\\/g, '/'),
+      originalPath: filePath.replace(/\\/g, '/'),
+      detected: result.detected || 0,
+      bboxes: result.bboxes || [],
+      durationMs: result.duration_ms || 0
+    });
+  } catch (err) {
+    console.error('Preview error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Real-time Live Batch Streaming with SSE
+app.get('/api/watermark/clean-stream', async (req, res) => {
+  const { directory, filesJson, settingsJson } = req.query;
+  if (!directory || !filesJson) {
+    return res.status(400).send('directory and filesJson required');
+  }
+
+  let files = [];
+  let settings = {};
+  try {
+    files = JSON.parse(filesJson);
+    settings = settingsJson ? JSON.parse(settingsJson) : {};
+  } catch (e) {
+    return res.status(400).send('Invalid JSON parameters');
+  }
+
+  await ensureWatermarkDaemon();
+
+  const subfolder = settings.subfolderName || 'Limpias_Sin_Marcas';
+  const outDir = path.join(directory, subfolder);
+  if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+
+  // Set up SSE headers
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
+
+  const results = [];
+
+  for (let i = 0; i < files.length; i++) {
+    const filename = files[i];
+    const sourcePath = path.join(directory, filename);
+    let targetFilename = filename;
+    if (settings.format && settings.format !== 'original') {
+      const base = path.parse(filename).name;
+      targetFilename = `${base}.${settings.format}`;
+    }
+    const targetPath = path.join(outDir, targetFilename);
+
+    try {
+      const daemonRes = await fetch(DAEMON_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image_path: sourcePath,
+          output_path: targetPath,
+          settings: settings
+        }),
+        signal: AbortSignal.timeout(30000)
+      });
+
+      const dResult = await daemonRes.json();
+      const itemResult = {
+        index: i + 1,
+        total: files.length,
+        filename: filename,
+        targetFilename: targetFilename,
+        ok: dResult.ok,
+        detected: dResult.detected || 0,
+        durationMs: dResult.duration_ms || 0,
+        outputPath: targetPath.replace(/\\/g, '/')
+      };
+      results.push(itemResult);
+
+      // Send real-time SSE event
+      res.write(`data: ${JSON.stringify({ type: 'progress', item: itemResult, index: i + 1, total: files.length })}\n\n`);
+    } catch (err) {
+      const failItem = {
+        index: i + 1,
+        total: files.length,
+        filename: filename,
+        ok: false,
+        error: err.message
+      };
+      results.push(failItem);
+      res.write(`data: ${JSON.stringify({ type: 'progress', item: failItem, index: i + 1, total: files.length })}\n\n`);
+    }
+  }
+
+  // Record into History Audit Log
+  const cleanedCount = results.filter(r => r.ok).length;
+  if (cleanedCount > 0) {
+    const historyRecord = {
+      id: `watermark_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      type: 'watermark_cleaner',
+      timestamp: new Date().toISOString(),
+      directory: outDir.replace(/\\/g, '/'),
+      cleanedCount: cleanedCount,
+      operations: results.filter(r => r.ok).map(r => ({
+        source: path.join(directory, r.filename).replace(/\\/g, '/'),
+        target: r.outputPath,
+        filename: r.filename,
+        detected: r.detected
+      })),
+      undone: false
+    };
+    const history = readJsonFile(HISTORY_FILE);
+    history.unshift(historyRecord);
+    writeJsonFile(HISTORY_FILE, history);
+  }
+
+  // Send complete event
+  res.write(`data: ${JSON.stringify({ type: 'complete', total: files.length, cleanedCount: cleanedCount, outputDirectory: outDir.replace(/\\/g, '/'), results })}\n\n`);
+  res.end();
+});
+
 app.get('/api/system-info', (req, res) => {
   res.json({ cpuCores: os.cpus().length });
 });
 
 // Serve Vite frontend build if present
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distPath = path.join(__dirname, 'dist');
 if (fs.existsSync(distPath)) {
   app.use(express.static(distPath));

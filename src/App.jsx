@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Folder, RefreshCw, HardDrive, FileText, Image as ImageIcon, Music, Code, Zap, 
-  Edit3, FolderTree, Sparkles, History, FileSignature, Settings, ShieldCheck, CheckCircle, Globe
+  Edit3, FolderTree, Sparkles, History, FileSignature, Settings, ShieldCheck, CheckCircle, Globe, Eraser
 } from 'lucide-react';
 import FileExplorer from './components/FileExplorer';
 import SizeReducer from './components/SizeReducer';
@@ -11,6 +11,7 @@ import WorkflowPipeline from './components/WorkflowPipeline';
 import HistoryAudit from './components/HistoryAudit';
 import PdfSuite from './components/PdfSuite';
 import WebHarvester from './components/WebHarvester';
+import WatermarkEraser from './components/WatermarkEraser';
 import ThemeSettingsModal, { applyToxicusTheme, ORIGINAL_ACCENT_COLOR, GLOBAL_SETTINGS_KEY } from './components/ThemeSettingsModal';
 
 export default function App() {
@@ -111,6 +112,15 @@ export default function App() {
     }
   });
 
+  const [watermarkSettings, setWatermarkSettings] = useState({
+    removeText: true,
+    removeSignatures: true,
+    keywords: 'gumzzz',
+    padding: 0,
+    format: 'original',
+    subfolderName: 'Limpias_Sin_Marcas'
+  });
+
   const handlePickFolder = async () => {
     try {
       const res = await fetch('/api/pick-folder');
@@ -193,6 +203,7 @@ export default function App() {
 
   const navTabs = [
     { id: 'explorer', label: 'File Hub', icon: Folder, count: files.length },
+    { id: 'watermark', label: 'Watermark Eraser', icon: Eraser, count: files.filter(f => f.isImage).length, badge: 'AI' },
     { id: 'harvester', label: 'Web Harvester', icon: Globe, badge: 'SMART' },
     { id: 'pdf', label: 'PDF Studio', icon: FileSignature, count: files.filter(f => f.name.toLowerCase().endsWith('.pdf')).length, badge: 'PRO' },
     { id: 'reducer', label: 'Size Reducer', icon: Zap, count: files.filter(f => f.isImage).length },
@@ -371,6 +382,17 @@ export default function App() {
               setActiveTab('explorer');
             }}
             showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'watermark' && (
+          <WatermarkEraser 
+            files={files} 
+            currentDir={scannedData.directory || folderPath}
+            selectedFiles={selectedFiles}
+            settings={watermarkSettings}
+            onUpdateSettings={setWatermarkSettings}
+            onRefresh={() => handleScan()}
           />
         )}
 
