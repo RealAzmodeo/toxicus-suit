@@ -6,6 +6,7 @@
   "main": "apps/hub/server.js",
   "scripts": {
     "dev": "npm --prefix apps/hub run dev",
+    "dev:all": "npx concurrently -n \"HUB,FILEOPS,PIXEL,PDF,HARVEST,CLEAN\" -c \"green,yellow,blue,magenta,cyan,red\" \"npm --prefix apps/hub run dev\" \"npm --prefix apps/fileops run dev\" \"npm --prefix apps/pixel run dev\" \"npm --prefix apps/pdf-studio run dev\" \"npm --prefix apps/harvester run dev\" \"npm --prefix apps/clean-ai run dev\"",
     "dev:hub": "npm --prefix apps/hub run dev",
     "dev:fileops": "npm --prefix apps/fileops run dev",
     "dev:pixel": "npm --prefix apps/pixel run dev",
@@ -38,6 +39,7 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.5.4",
+    "concurrently": "^10.0.5",
     "postcss": "^8.5.25",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

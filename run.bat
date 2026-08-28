@@ -1,6 +1,7 @@
 @echo off
 title Toxicus Suite - Master Ecosystem Launcher
 color 0A
+:start
 cls
 echo ========================================================================
 echo        TOXICUS SUITE - MASTER ECOSYSTEM ^& COMMAND LAUNCHER
@@ -31,61 +32,65 @@ if "%opt%"=="0" exit
 goto invalid
 
 :launch_hub
-echo.
+title Toxicus Hub (Port 3000)
+cls
 echo [Iniciando Toxicus Hub en puerto 3000...]
 cd /d "%~dp0apps\hub"
-start cmd /k "node server.js"
-start cmd /k "npx vite --port 3000"
-timeout /t 2 >nul
 start http://localhost:3000
+npx concurrently -n "API,UI" -c "green,cyan" "node server.js" "npx vite --port 3000"
 exit
 
 :launch_all
-echo.
-echo [Iniciando todo el ecosistema modular...]
-cd /d "%~dp0apps\hub" && start run.bat
-cd /d "%~dp0apps\fileops" && start run.bat
-cd /d "%~dp0apps\pixel" && start run.bat
-cd /d "%~dp0apps\pdf-studio" && start run.bat
-cd /d "%~dp0apps\harvester" && start run.bat
-cd /d "%~dp0apps\clean-ai" && start run.bat
-timeout /t 2 >nul
+title Toxicus Suite (All Ecosystem)
+cls
+echo [Iniciando todo el ecosistema modular en consola unificada...]
 start http://localhost:3000
+npm run dev:all
 exit
 
 :launch_fileops
-echo.
+title Toxicus FileOps (Port 3001)
+cls
 echo [Iniciando Toxicus FileOps en puerto 3001...]
 cd /d "%~dp0apps\fileops"
-start run.bat
+start http://localhost:3001
+npx concurrently -n "API,UI" -c "green,cyan" "node server.js" "npx vite --port 3001"
 exit
 
 :launch_pixel
-echo.
+title Toxicus Pixel (Port 3002)
+cls
 echo [Iniciando Toxicus Pixel en puerto 3002...]
 cd /d "%~dp0apps\pixel"
-start run.bat
+start http://localhost:3002
+npx concurrently -n "API,UI" -c "green,cyan" "node server.js" "npx vite --port 3002"
 exit
 
 :launch_pdf
-echo.
+title Toxicus PDF Studio (Port 3003)
+cls
 echo [Iniciando Toxicus PDF Studio en puerto 3003...]
 cd /d "%~dp0apps\pdf-studio"
-start run.bat
+start http://localhost:3003
+npx concurrently -n "API,UI" -c "green,cyan" "node server.js" "npx vite --port 3003"
 exit
 
 :launch_harvester
-echo.
+title Toxicus Harvester (Port 3004)
+cls
 echo [Iniciando Toxicus Harvester en puerto 3004...]
 cd /d "%~dp0apps\harvester"
-start run.bat
+start http://localhost:3004
+npx concurrently -n "API,UI" -c "green,cyan" "node server.js" "npx vite --port 3004"
 exit
 
 :launch_cleanai
-echo.
+title Toxicus Clean AI (Port 3005)
+cls
 echo [Iniciando Toxicus Clean AI en puerto 3005...]
 cd /d "%~dp0apps\clean-ai"
-start run.bat
+start http://localhost:3005
+npx concurrently -n "API,UI" -c "green,cyan" "node server.js" "npx vite --port 3005"
 exit
 
 :invalid

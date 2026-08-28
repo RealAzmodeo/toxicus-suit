@@ -16,10 +16,19 @@ export default function ToxicusHandoffBar({ currentAppId, currentFolder, selecte
     }
   };
 
-  const handleLaunchApp = (app) => {
+  const handleLaunchApp = async (app) => {
     const filesParam = selectedFiles.length > 0 ? `&files=${encodeURIComponent(selectedFiles.join(','))}` : '';
     const folderParam = currentFolder ? `folder=${encodeURIComponent(currentFolder)}` : '';
     const url = `http://localhost:${app.port}/?${folderParam}${filesParam}`;
+
+    try {
+      await fetch('/api/launch-app', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appId: app.id, port: app.port })
+      });
+    } catch (e) {}
+
     window.open(url, `_blank`);
     setIsOpen(false);
   };

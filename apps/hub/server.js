@@ -220,6 +220,19 @@ app.get('/api/system-info', (req, res) => {
   });
 });
 
+import { ensureAppRunning } from '../../packages/toxicus-core/appLauncher.js';
+
+// Launch other apps dynamically
+app.post('/api/launch-app', async (req, res) => {
+  try {
+    const { appId, port } = req.body;
+    const result = await ensureAppRunning(appId || port);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`[Toxicus Hub] Master Backend running at http://localhost:${PORT}`);
 });

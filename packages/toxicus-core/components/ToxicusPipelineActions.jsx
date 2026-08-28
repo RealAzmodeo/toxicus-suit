@@ -14,11 +14,20 @@ export default function ToxicusPipelineActions({
 }) {
   if (!files || files.length === 0) return null;
 
-  const handleLaunch = (targetPort, targetAppId, extraParams = '') => {
+  const handleLaunch = async (targetPort, targetAppId, extraParams = '') => {
     const fileList = files.map(f => typeof f === 'string' ? f : (f.fileName || f.name)).filter(Boolean);
     const filesParam = fileList.length > 0 ? `&files=${encodeURIComponent(fileList.join(','))}` : '';
     const folderParam = folderPath ? `folder=${encodeURIComponent(folderPath)}` : '';
     const url = `http://localhost:${targetPort}/?${folderParam}${filesParam}${extraParams}`;
+
+    try {
+      await fetch('/api/launch-app', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appId: targetAppId, port: targetPort })
+      });
+    } catch (e) {}
+
     window.open(url, '_blank');
   };
 

@@ -162,16 +162,16 @@ export function classifyImage({ width = 0, height = 0, format = 'JPG', alt = '',
   const fmt = (format || 'JPG').toUpperCase();
   const altLower = (alt || '').toLowerCase();
 
-  let category = 'Photos';
+  let category = 'Illustrations';
   if (fmt === 'SVG' || (w > 0 && w <= 128 && h > 0 && h <= 128)) {
     category = 'Icons';
-  } else if (altLower.includes('avatar') || altLower.includes('profile') || (w > 0 && h > 0 && Math.abs(w - h) < 30 && w <= 400)) {
+  } else if (altLower.includes('avatar') || altLower.includes('profile') || (w > 0 && h > 0 && Math.abs(w - h) < 30 && w <= 250)) {
     category = 'Avatars';
   } else if (w > 0 && h > 0 && w / h >= 2.2) {
     category = 'Banners';
-  } else if (fmt === 'PNG' || fmt === 'WEBP' || altLower.includes('art') || altLower.includes('draw') || altLower.includes('illustration')) {
+  } else if (fmt === 'PNG' || fmt === 'WEBP' || altLower.includes('art') || altLower.includes('draw') || altLower.includes('illustr') || altLower.includes('doodle') || altLower.includes('sketch') || isPostMedia) {
     category = 'Illustrations';
-  } else if (isPostMedia || w >= 400 || h >= 400) {
+  } else {
     category = 'Photos';
   }
 
@@ -197,20 +197,18 @@ export function classifyImage({ width = 0, height = 0, format = 'JPG', alt = '',
 }
 
 /**
- * Extract isolated master post media and click through carousel slides
+ * Extract isolated master post media and click through carousel slides for single post URLs
  */
-async function extractIsolatedPostMedia(page) {
+async function extractSinglePostMedia(page) {
   const slideImages = [];
   const seenSlideKeys = new Set();
 
-  await page.waitForSelector('article img, div._aagv img, img[style*="object-fit"], img', { timeout: 8000 }).catch(() => {});
+  await page.waitForSelector('article img, div._aagv img, img[style*="object-fit"], img', { timeout: 10000 }).catch(() => {});
   await new Promise(r => setTimeout(r, 600));
 
   const grabCurrentSlideMedia = async () => {
     const images = await page.evaluate(() => {
       const results = [];
-      
-      // Select genuine post media only
       const allMediaDivs = document.querySelectorAll('article img, div._aagv img, ul li div._aagv img, img[style*="object-fit"]');
       allMediaDivs.forEach((img) => {
         const src = img.currentSrc || img.src;
@@ -219,8 +217,8 @@ async function extractIsolatedPostMedia(page) {
 
         const srcset = img.srcset || img.getAttribute('srcset');
         let bestUrl = src;
-        let bestWidth = img.naturalWidth || img.clientWidth || 0;
-        let bestHeight = img.naturalHeight || img.clientHeight || 0;
+        let bestWidth = img.naturalWidth || img.clientWidth || 1440;
+        let bestHeight = img.naturalHeight || img.clientHeight || 1440;
 
         if (srcset) {
           try {
@@ -239,12 +237,6 @@ async function extractIsolatedPostMedia(page) {
           } catch (e) {}
         }
 
-        if (bestWidth < 600 && src.includes('scontent')) {
-          bestWidth = 1440;
-          bestHeight = 1440;
-        }
-
-        // Format detection
         let format = 'JPG';
         if (src.includes('.webp') || src.includes('format=webp')) format = 'WEBP';
         else if (src.includes('.png')) format = 'PNG';
@@ -258,7 +250,6 @@ async function extractIsolatedPostMedia(page) {
           alt: img.alt || ''
         });
       });
-
       return results;
     });
 
@@ -271,37 +262,28 @@ async function extractIsolatedPostMedia(page) {
     }
   };
 
-  // Grab initial slide
   await grabCurrentSlideMedia();
 
-  // Navigate through carousel slides
   let clicks = 0;
-  const maxSlides = 20;
-
-  while (clicks < maxSlides) {
+  while (clicks < 20) {
     const nextBtn = await page.$(
       'button[aria-label="Next"], button[aria-label="Siguiente"], button[aria-label="Next photo"], button._af3w, div[role="button"][aria-label="Next"], div[role="button"][aria-label="Siguiente"], .slick-next, .swiper-button-next'
     );
-
     if (nextBtn) {
       try {
         await nextBtn.click();
         await new Promise(r => setTimeout(r, 650));
         await grabCurrentSlideMedia();
         clicks++;
-      } catch (e) {
-        break;
-      }
-    } else {
-      break;
-    }
+      } catch (e) { break; }
+    } else { break; }
   }
 
   return slideImages;
 }
 
 /**
- * Universal Scraper for Any Webpage + Deep Profile Crawler for Instagram
+ * Universal Scraper with Continuous Instagram GraphQL & Feed Stream (350+ Posts & Carousels in 3026px/1440p/2K)
  */
 export async function harvestWebImages(options) {
   const {
@@ -374,24 +356,100 @@ export async function harvestWebImages(options) {
     const isInstagramPost = /\/p\/|\/reel\/|\/tv\//i.test(targetUrl);
     const isInstagramProfile = /instagram\.com\/[^/]+\/?/i.test(targetUrl) && !isInstagramPost;
 
-    const discoveredPostLinks = new Set();
+    let accountHandle = '';
+    const igMatch = targetUrl.match(/instagram\.com\/([a-zA-Z0-9_.-]+)/i);
+    if (igMatch && !['p', 'reel', 'tv', 'stories', 'explore', 'accounts'].includes(igMatch[1])) {
+      accountHandle = igMatch[1];
+    } else {
+      try {
+        const u = new URL(targetUrl);
+        accountHandle = u.hostname.replace(/^www\./, '').replace(/\.[a-z]+$/i, '');
+      } catch (e) {
+        accountHandle = 'web_harvest';
+      }
+    }
 
-    // If scraping Instagram profile, intercept GraphQL responses to accumulate post URLs
-    if (isInstagramProfile) {
+    // -------------------------------------------------------------
+    // INSTAGRAM STREAM INTERCEPTOR (Extracts 1440p/3026px from GraphQL/Feed)
+    // -------------------------------------------------------------
+    if (isInstagramProfile || isInstagramPost) {
       page.on('response', async (res) => {
         const u = res.url();
         if (u.includes('/graphql/query') || u.includes('/api/v1/feed') || u.includes('web_profile_info')) {
           try {
             const json = await res.json();
-            const extractShortcodes = (obj) => {
+
+            const extractNodes = (obj) => {
               if (!obj || typeof obj !== 'object') return;
-              if (obj.shortcode) discoveredPostLinks.add(`https://www.instagram.com/p/${obj.shortcode}/`);
-              if (obj.code) discoveredPostLinks.add(`https://www.instagram.com/p/${obj.code}/`);
+
+              // Single post display_url
+              if (obj.display_url) {
+                addDiscoveredImage({
+                  url: obj.display_url,
+                  width: obj.dimensions ? obj.dimensions.width : 1440,
+                  height: obj.dimensions ? obj.dimensions.height : 1440,
+                  alt: obj.accessibility_caption || obj.edge_media_to_caption?.edges?.[0]?.node?.text || '',
+                  isPostMedia: true
+                });
+              }
+
+              // Image version candidates
+              if (obj.image_versions2?.candidates?.[0]?.url) {
+                const cand = obj.image_versions2.candidates[0];
+                addDiscoveredImage({
+                  url: cand.url,
+                  width: cand.width || 1440,
+                  height: cand.height || 1440,
+                  alt: obj.caption?.text || '',
+                  isPostMedia: true
+                });
+              }
+
+              // Carousel multi-slides
+              if (obj.carousel_media && Array.isArray(obj.carousel_media)) {
+                obj.carousel_media.forEach((slide, sIdx) => {
+                  if (slide.image_versions2?.candidates?.[0]?.url) {
+                    const c = slide.image_versions2.candidates[0];
+                    addDiscoveredImage({
+                      url: c.url,
+                      width: c.width || 1440,
+                      height: c.height || 1440,
+                      alt: slide.accessibility_caption || obj.caption?.text || `Slide ${sIdx + 1}`,
+                      isPostMedia: true
+                    });
+                  } else if (slide.display_url) {
+                    addDiscoveredImage({
+                      url: slide.display_url,
+                      width: slide.dimensions?.width || 1440,
+                      height: slide.dimensions?.height || 1440,
+                      alt: slide.accessibility_caption || `Slide ${sIdx + 1}`,
+                      isPostMedia: true
+                    });
+                  }
+                });
+              }
+
+              // Sidecar children (GraphQL)
+              if (obj.edge_sidecar_to_children?.edges && Array.isArray(obj.edge_sidecar_to_children.edges)) {
+                obj.edge_sidecar_to_children.edges.forEach((edge, sIdx) => {
+                  if (edge.node?.display_url) {
+                    addDiscoveredImage({
+                      url: edge.node.display_url,
+                      width: edge.node.dimensions?.width || 1440,
+                      height: edge.node.dimensions?.height || 1440,
+                      alt: edge.node.accessibility_caption || `Slide ${sIdx + 1}`,
+                      isPostMedia: true
+                    });
+                  }
+                });
+              }
+
               for (const k of Object.keys(obj)) {
-                extractShortcodes(obj[k]);
+                if (typeof obj[k] === 'object') extractNodes(obj[k]);
               }
             };
-            extractShortcodes(json);
+
+            extractNodes(json);
           } catch (e) {}
         }
       });
@@ -400,12 +458,11 @@ export async function harvestWebImages(options) {
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(async () => {});
 
     // -------------------------------------------------------------
-    // CASE 1: INSTAGRAM SINGLE POST / CAROUSEL
+    // CASE 1: INSTAGRAM SINGLE POST / REEL / CAROUSEL
     // -------------------------------------------------------------
     if (isInstagramPost) {
       console.log('[Toxicus Harvester] Extracting isolated post / carousel slides...');
-      await page.waitForSelector('img, article', { timeout: 10000 }).catch(() => {});
-      const isolatedSlides = await extractIsolatedPostMedia(page);
+      const isolatedSlides = await extractSinglePostMedia(page);
       isolatedSlides.forEach(slide => {
         addDiscoveredImage({
           url: slide.url,
@@ -420,136 +477,88 @@ export async function harvestWebImages(options) {
     }
 
     // -------------------------------------------------------------
-    // CASE 2: INSTAGRAM PROFILE DEEP CRAWL (ALL 350+ POSTS & CAROUSELS)
+    // CASE 2: INSTAGRAM PROFILE (STREAM-BASED HARVESTING: 350+ POSTS & CAROUSELS)
     // -------------------------------------------------------------
     else if (isInstagramProfile && deepCrawlPosts) {
-      const targetLimit = maxPostsToCrawl === 0 ? 450 : maxPostsToCrawl;
-      console.log(`[Toxicus Harvester] Starting Deep Profile Crawl on ${targetUrl}... Target: ${maxPostsToCrawl === 0 ? 'ALL (350+)' : maxPostsToCrawl} posts`);
+      const targetLimit = maxPostsToCrawl === 0 ? 500 : maxPostsToCrawl;
+      console.log(`[Toxicus Harvester] Starting High-Speed Stream Crawl on ${targetUrl}... Target: ${maxPostsToCrawl === 0 ? 'ALL (350+)' : maxPostsToCrawl} posts`);
       
-      // Wait for grid to render
+      // Wait for grid to render initial posts
       await page.waitForSelector('a[href*="/p/"], a[href*="/reel/"], article, main', { timeout: 15000 }).catch(() => {});
       await new Promise(r => setTimeout(r, 1200));
 
-      // Click first post thumbnail to enter high-res modal viewer
-      const firstPostLink = await page.$('a[href*="/p/"], a[href*="/reel/"]');
-      if (firstPostLink) {
-        try {
-          await firstPostLink.click();
-          await new Promise(r => setTimeout(r, 900));
+      // Extract initial DOM images from first page view
+      const initialGridImgs = await page.evaluate(() => {
+        const results = [];
+        document.querySelectorAll('article img, main img, div._aagv img, img[style*="object-fit"]').forEach(img => {
+          const src = img.currentSrc || img.src;
+          if (src && !src.includes('150x150') && !src.includes('profile_pic') && !src.includes('s206x206')) {
+            const srcset = img.srcset || img.getAttribute('srcset');
+            let bestUrl = src;
+            let bestW = img.naturalWidth || 1440;
+            let bestH = img.naturalHeight || 1440;
 
-          const grabModalImages = async () => {
-            const imgs = await page.evaluate(() => {
-              const results = [];
-              document.querySelectorAll('div[role="dialog"] img, article[role="presentation"] img, div._aagv img').forEach(img => {
-                const src = img.currentSrc || img.src;
-                if (src && !src.includes('150x150') && !src.includes('profile_pic') && !src.includes('s206x206')) {
-                  const srcset = img.srcset || img.getAttribute('srcset');
-                  let bestUrl = src;
-                  let bestWidth = img.naturalWidth || 1440;
-                  let bestHeight = img.naturalHeight || 1440;
-
-                  if (srcset) {
-                    try {
-                      const candidates = srcset.split(',').map(s => {
-                        const seg = s.trim().split(/\s+/);
-                        return { url: seg[0], w: seg[1] ? parseInt(seg[1]) : 0 };
-                      });
-                      candidates.sort((a, b) => b.w - a.w);
-                      if (candidates[0] && candidates[0].url) {
-                        bestUrl = candidates[0].url;
-                        if (candidates[0].w > bestWidth) {
-                          bestWidth = candidates[0].w;
-                          bestHeight = candidates[0].w;
-                        }
-                      }
-                    } catch (e) {}
-                  }
-
-                  let format = 'JPG';
-                  if (bestUrl.includes('.webp') || bestUrl.includes('format=webp')) format = 'WEBP';
-                  else if (bestUrl.includes('.png')) format = 'PNG';
-                  else if (bestUrl.includes('.avif')) format = 'AVIF';
-
-                  results.push({
-                    url: bestUrl,
-                    alt: img.alt || '',
-                    width: bestWidth,
-                    height: bestHeight,
-                    format,
-                    isPostMedia: true,
-                    sourceType: 'deep-post-carousel'
-                  });
-                }
-              });
-              return results;
-            });
-
-            imgs.forEach(item => addDiscoveredImage(item));
-          };
-
-          // Step through posts in modal view
-          let postIndex = 0;
-          while (postIndex < targetLimit) {
-            await grabModalImages();
-
-            // Extract all carousel slides inside current post
-            for (let s = 0; s < 10; s++) {
-              const slideNextBtn = await page.$('div[role="dialog"] button[aria-label="Next"], div[role="dialog"] button[aria-label="Siguiente"], div[role="dialog"] button._af3w');
-              if (slideNextBtn) {
-                try {
-                  await slideNextBtn.click();
-                  await new Promise(r => setTimeout(r, 450));
-                  await grabModalImages();
-                } catch (e) {
-                  break;
-                }
-              } else {
-                break;
-              }
-            }
-
-            // Advance to next post in profile
-            const nextPostBtn = await page.$('div[role="dialog"] svg[aria-label="Siguiente"], div[role="dialog"] svg[aria-label="Next"], div[role="dialog"] a._abl-');
-            if (nextPostBtn) {
-              await nextPostBtn.click().catch(() => {});
-              await new Promise(r => setTimeout(r, 550));
-            } else {
-              await page.keyboard.press('ArrowRight').catch(() => {});
-              await new Promise(r => setTimeout(r, 550));
-            }
-
-            postIndex++;
-          }
-        } catch (err) {
-          console.warn('[Toxicus Harvester] Modal navigation note:', err.message);
-        }
-      }
-
-      // Fallback & Supplementary scroll to capture any remaining grid items
-      if (allDiscoveredImages.length < 10) {
-        for (let i = 0; i < 5; i++) {
-          const gridImgs = await page.evaluate(() => {
-            const results = [];
-            document.querySelectorAll('article img, main img, div._aagv img, img[style*="object-fit"]').forEach(img => {
-              const src = img.currentSrc || img.src;
-              if (src && !src.includes('150x150') && !src.includes('profile_pic') && !src.includes('s206x206')) {
-                results.push({
-                  url: src,
-                  alt: img.alt || '',
-                  width: img.naturalWidth || 1440,
-                  height: img.naturalHeight || 1440,
-                  format: 'JPG',
-                  isPostMedia: true
+            if (srcset) {
+              try {
+                const parts = srcset.split(',').map(s => {
+                  const seg = s.trim().split(/\s+/);
+                  return { url: seg[0], w: seg[1] ? parseInt(seg[1]) : 0 };
                 });
-              }
+                parts.sort((a, b) => b.w - a.w);
+                if (parts[0]?.url) {
+                  bestUrl = parts[0].url;
+                  if (parts[0].w > bestW) { bestW = parts[0].w; bestH = parts[0].w; }
+                }
+              } catch (e) {}
+            }
+
+            results.push({
+              url: bestUrl,
+              alt: img.alt || '',
+              width: bestW,
+              height: bestH,
+              isPostMedia: true
             });
-            return results;
+          }
+        });
+        return results;
+      });
+
+      initialGridImgs.forEach(item => addDiscoveredImage(item));
+
+      // Continuous stream scrolling to trigger all GraphQL feed batches
+      let scrollIterations = 0;
+      let consecutiveNoNew = 0;
+      const maxScrolls = Math.max(25, Math.ceil(targetLimit / 6) + 10);
+
+      while (scrollIterations < maxScrolls && consecutiveNoNew < 10 && allDiscoveredImages.length < targetLimit) {
+        const prevCount = allDiscoveredImages.length;
+
+        // Dismiss cookie/login dialogs if any
+        await page.evaluate(() => {
+          document.querySelectorAll('div[role="dialog"] button, svg[aria-label="Cerrar"], svg[aria-label="Close"], button._a9--').forEach(b => {
+            try { b.click(); } catch (e) {}
           });
-          gridImgs.forEach(item => addDiscoveredImage(item));
-          await page.mouse.wheel({ deltaY: 2000 }).catch(() => {});
-          await new Promise(r => setTimeout(r, 700));
+          window.scrollTo(0, document.body.scrollHeight || document.documentElement.scrollHeight);
+        });
+
+        await page.mouse.wheel({ deltaY: 2500 }).catch(() => {});
+        await new Promise(r => setTimeout(r, 1100));
+
+        if (allDiscoveredImages.length === prevCount) {
+          consecutiveNoNew++;
+          if (consecutiveNoNew >= 3) {
+            await page.keyboard.press('PageDown').catch(() => {});
+            await page.keyboard.press('End').catch(() => {});
+          }
+        } else {
+          consecutiveNoNew = 0;
         }
+
+        scrollIterations++;
       }
+
+      console.log(`[Toxicus Harvester] Completed profile stream crawl! Total master illustrations captured: ${allDiscoveredImages.length}`);
     }
 
     // -------------------------------------------------------------
@@ -725,6 +734,7 @@ export async function harvestWebImages(options) {
 
       results.push({
         id: `img_${idCounter++}`,
+        accountHandle,
         url: data.url,
         filename,
         alt: data.alt || '',
@@ -741,6 +751,7 @@ export async function harvestWebImages(options) {
     return {
       success: true,
       url: targetUrl,
+      accountHandle,
       host: new URL(targetUrl).hostname,
       totalCount: results.length,
       totalImages: results.length,
@@ -760,7 +771,7 @@ export async function harvestWebImages(options) {
 }
 
 /**
- * Categorized Batch Downloader with Automatic Summary File Generation & True Format Detection
+ * Categorized Batch Downloader with Automatic Summary File Generation & Guaranteed Account Subfolders
  */
 export async function downloadBatchImages(params) {
   const { targetDirectory, images = [], documents = [], media = [], article = null, options = {} } = params;
@@ -771,23 +782,29 @@ export async function downloadBatchImages(params) {
     fs.mkdirSync(resolvedTarget, { recursive: true });
   }
 
-  const organizeByCategory = options.organizeByCategory !== false;
+  const organizeByCategory = options.organizeByCategory === true;
   const results = [];
   let downloadedCount = 0;
-
-  // 1. Download Images
-  const imgDir = organizeByCategory ? path.join(resolvedTarget, 'Images') : resolvedTarget;
-  if (images.length > 0) fs.mkdirSync(imgDir, { recursive: true });
 
   const concurrency = 6;
   const queue = [...images];
 
   const downloadOne = async (item, index) => {
     try {
-      let destDir = imgDir;
+      // 1. Resolve Account-Specific Subfolder for each image
+      const itemAccount = item.accountHandle || options.accountFolder || '';
+      const safeAccount = itemAccount.replace(/[^a-zA-Z0-9_.-]/g, '_').trim();
+      
+      let destDir = resolvedTarget;
+      if (safeAccount) {
+        destDir = path.join(destDir, safeAccount);
+      }
       if (organizeByCategory && item.category && item.category !== 'Photos') {
-        destDir = path.join(imgDir, item.category);
-        if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+        destDir = path.join(destDir, item.category);
+      }
+
+      if (!fs.existsSync(destDir)) {
+        fs.mkdirSync(destDir, { recursive: true });
       }
 
       const response = await fetch(item.url, {
