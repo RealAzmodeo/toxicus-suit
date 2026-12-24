@@ -98,9 +98,15 @@ app.get('/api/apps/status', async (req, res) => {
     let isOnline = false;
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 400);
-      const pingRes = await fetch(`http://localhost:${meta.backendPort}/api/history`, { signal: controller.signal })
-        .catch(() => fetch(`http://localhost:${meta.backendPort}/api/web-harvest/session-status`, { signal: controller.signal }));
+      const timeoutId = setTimeout(() => controller.abort(), 1200);
+      let pingRes = null;
+      try {
+        pingRes = await fetch(`http://localhost:${meta.backendPort}/api/history`, { signal: controller.signal });
+      } catch (e1) {
+        try {
+          pingRes = await fetch(`http://localhost:${meta.backendPort}/api/web-harvest/session-status`, { signal: controller.signal });
+        } catch (e2) {}
+      }
       clearTimeout(timeoutId);
       if (pingRes && (pingRes.ok || pingRes.status < 500)) isOnline = true;
     } catch (e) {

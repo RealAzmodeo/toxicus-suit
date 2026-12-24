@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Zap, Folder, RefreshCw, HardDrive, CheckCircle, CheckCircle2, 
   AlertCircle, Bot, Image as ImageIcon, Split, Grid, Sliders, 
-  TrendingDown, Sparkles, Layers, ShieldCheck 
+  TrendingDown, Sparkles, Layers, ShieldCheck, Scissors 
 } from 'lucide-react';
 import ToxicusSlider from '../../../packages/toxicus-core/components/ToxicusSlider';
 import ToxicusToggle from '../../../packages/toxicus-core/components/ToxicusToggle';
@@ -15,6 +15,8 @@ import ToxicusErrorBoundary from '../../../packages/toxicus-core/components/Toxi
 import ImageCompareModal from './components/ImageCompareModal';
 import NineSliceModal from './components/NineSliceModal';
 import ImageOverrideModal from './components/ImageOverrideModal';
+import ImageSlicerModal from './components/ImageSlicerModal';
+import BatchSlicerModal from './components/BatchSlicerModal';
 
 export default function App() {
   const [folderPath, setFolderPath] = useState('');
@@ -33,8 +35,9 @@ export default function App() {
   const [compressionType, setCompressionType] = useState('lossy');
   const [metadataMode, setMetadataMode] = useState('strip_gps');
   const [preserveComfyMetadata, setPreserveComfyMetadata] = useState(true);
+  const [skipAlreadyOptimized, setSkipAlreadyOptimized] = useState(true);
   const [saveLocation, setSaveLocation] = useState('newFolder');
-  const [backupOriginals, setBackupOriginals] = useState(true);
+  const [backupOriginals, setBackupOriginals] = useState(false);
   const [enableResize, setEnableResize] = useState(false);
   const [resizeWidth, setResizeWidth] = useState(1920);
   const [resizeHeight, setResizeHeight] = useState(1080);
@@ -49,6 +52,8 @@ export default function App() {
   const [compareModalData, setCompareModalData] = useState(null);
   const [nineSliceModalData, setNineSliceModalData] = useState(null);
   const [overrideModalData, setOverrideModalData] = useState(null);
+  const [slicerModalData, setSlicerModalData] = useState(null);
+  const [isBatchSlicerOpen, setIsBatchSlicerOpen] = useState(false);
 
   // Processing state
   const [isProcessing, setIsProcessing] = useState(false);
@@ -173,6 +178,7 @@ export default function App() {
         compressionType,
         metadataMode,
         preserveComfyMetadata,
+        skipAlreadyOptimized,
         saveLocation,
         backupOriginals,
         enableResize,
@@ -196,7 +202,13 @@ export default function App() {
 
       if (res.ok && data.success) {
         setResults(data.results);
-        showToast(`¡Se optimizaron ${data.results.filter(r => r.success).length} imágenes con éxito!`);
+        const skippedCount = data.results.filter(r => r.skipped).length;
+        const optimizedCount = data.results.filter(r => r.success && !r.skipped).length;
+        if (skippedCount > 0) {
+          showToast(`Se optimizaron ${optimizedCount} imagenes (${skippedCount} ya estaban optimizadas)`);
+        } else {
+          showToast(`Se optimizaron ${optimizedCount} imagenes con exito`);
+        }
         handleScan();
       } else {
         showToast(data.error || 'Error en compresión', 'error');
@@ -393,6 +405,25 @@ export default function App() {
               onChange={setPreserveComfyMetadata}
             />
 
+            {preserveComfyMetadata && (format === 'webp' || format === 'jpeg' || format === 'avif') && (
+              <div className="p-3 rounded-xl bg-[#221A0F] border border-[#D99B26]/60 text-xs text-[#FAF6ED] space-y-1">
+                <div className="flex items-center gap-2 font-bold text-[#D99B26]">
+                  <AlertCircle className="w-4 h-4 text-[#D99B26] shrink-0" />
+                  <span>ADVERTENCIA: Perdida de Flujo en {format.toUpperCase()}</span>
+                </div>
+                <p className="text-[11px] text-[#C4C0B5] leading-relaxed">
+                  El formato {format.toUpperCase()} no admite recetas internas de ComfyUI. Si deseas conservar el flujo dentro del propio archivo para arrastrarlo al lienzo, selecciona el formato PNG (el cual comprime al porcentaje elegido manteniendo la receta intacta en su interior).
+                </p>
+              </div>
+            )}
+
+            <ToxicusToggle
+              label="Omitir Archivos Ya Optimizados"
+              description="Detecta si el archivo ya fue comprimido con estos ajustes y lo salta para no degradarlo"
+              enabled={skipAlreadyOptimized}
+              onChange={setSkipAlreadyOptimized}
+            />
+
             <ToxicusToggle
               label="Eliminar Coordenadas GPS"
               description="Limpia la ubicación geográfica de metadatos EXIF"
@@ -409,8 +440,8 @@ export default function App() {
           </div>
 
           {/* Save Location */}
-          <div className="pt-2 border-t border-[#2E3326]">
-            <label className="text-[11px] font-mono text-[#787D6B] uppercase font-bold block mb-2">Destino de Guardado</label>
+          <div className="pt-2 border-t border-[#2E3326] space-y-2">
+            <label className="text-[11px] font-mono text-[#787D6B] uppercase font-bold block mb-1">Destino de Guardado</label>
             <ToxicusSegmentedSwitch
               options={[
                 { label: 'Carpeta "compressed/"', value: 'newFolder' },
@@ -420,6 +451,15 @@ export default function App() {
               onChange={setSaveLocation}
               className="w-full flex justify-between"
             />
+
+            {saveLocation === 'overwrite' && (
+              <ToxicusToggle
+                label="Crear Copia de Seguridad (.originals)"
+                description="Guarda una copia de cada archivo antes de sobrescribirlo (desactivado por defecto)"
+                enabled={backupOriginals}
+                onChange={setBackupOriginals}
+              />
+            )}
           </div>
 
           {/* Compress CTA */}
@@ -452,6 +492,18 @@ export default function App() {
                 Imágenes ({targetFiles.length})
               </h3>
             </div>
+
+            {targetFiles.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsBatchSlicerOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-[#1F2718] border border-[#364528] text-[#A6C758] hover:border-[#7FA028] text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
+                title="Seccionar todas las imágenes del lote en partes iguales"
+              >
+                <Scissors className="w-3.5 h-3.5 text-[#7FA028]" />
+                <span>Seccionar en Lote ({targetFiles.length})</span>
+              </button>
+            )}
           </div>
 
           <div className="flex-1 overflow-y-auto max-h-[560px] space-y-2 pr-1">
@@ -502,6 +554,18 @@ export default function App() {
                           <span>Comparar</span>
                         </button>
                       )}
+
+                      {/* Slicer button */}
+                      <button
+                        onClick={() => setSlicerModalData({
+                          filePath: file.absolutePath,
+                          fileName: file.fileName || file.name
+                        })}
+                        className="p-1.5 rounded-lg bg-[#141C10] border border-[#2E3A24] text-[#787D6B] hover:text-[#FAF6ED] hover:border-[#7FA028] cursor-pointer"
+                        title="Seccionar Imagen en Partes Iguales (Slicer)"
+                      >
+                        <Scissors className="w-3.5 h-3.5" />
+                      </button>
 
                       {/* 9-Slice button */}
                       <button
@@ -597,6 +661,30 @@ export default function App() {
               });
               showToast(`Ajuste restablecido a global para ${fName}`);
             }
+          }}
+        />
+      )}
+
+      {slicerModalData && (
+        <ImageSlicerModal
+          isOpen={true}
+          onClose={() => setSlicerModalData(null)}
+          filePath={slicerModalData.filePath}
+          fileName={slicerModalData.fileName}
+          onSuccess={() => {
+            showToast('Secciones generadas y guardadas correctamente');
+          }}
+        />
+      )}
+
+      {isBatchSlicerOpen && (
+        <BatchSlicerModal
+          isOpen={isBatchSlicerOpen}
+          onClose={() => setIsBatchSlicerOpen(false)}
+          directory={folderPath}
+          files={targetFiles}
+          onSuccess={(data) => {
+            showToast(`Lote completado: ${data.totalSlices} piezas generadas con exito`, 'success');
           }}
         />
       )}

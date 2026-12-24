@@ -3,6 +3,36 @@ import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
 
+const crcTable = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) {
+    c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+  }
+  crcTable[n] = c;
+}
+
+function calculateCrc32(buf) {
+  let crc = 0 ^ (-1);
+  for (let i = 0; i < buf.length; i++) {
+    crc = (crc >>> 8) ^ crcTable[(crc ^ buf[i]) & 0xFF];
+  }
+  return (crc ^ (-1)) >>> 0;
+}
+
+function makePngTextChunk(keyword, text) {
+  const keyBuf = Buffer.from(keyword + '\0', 'latin1');
+  const textBuf = Buffer.from(text, 'utf8');
+  const dataBuf = Buffer.concat([keyBuf, textBuf]);
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(dataBuf.length);
+  const typeBuf = Buffer.from('tEXt', 'ascii');
+  const crc = calculateCrc32(Buffer.concat([typeBuf, dataBuf]));
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc);
+  return Buffer.concat([lenBuf, typeBuf, dataBuf, crcBuf]);
+}
+
 function extractPngTextChunks(buf) {
   if (!buf || !Buffer.isBuffer(buf) || buf.length < 8) return [];
   if (buf.toString('hex', 0, 8) !== '89504e470d0a1a0a') return [];
@@ -22,7 +52,7 @@ function extractPngTextChunks(buf) {
       let keywordEnd = 0;
       while (keywordEnd < dataBuf.length && dataBuf[keywordEnd] !== 0) keywordEnd++;
       const keyword = dataBuf.toString('ascii', 0, keywordEnd);
-      if (['prompt', 'workflow', 'parameters', 'Comment', 'Software', 'nine_slice'].includes(keyword)) {
+      if (['prompt', 'workflow', 'parameters', 'Comment', 'Software', 'nine_slice', 'toxicus_optimized'].includes(keyword)) {
         chunks.push(Buffer.from(buf.subarray(offset, offset + totalChunkSize)));
       }
     }
@@ -32,6 +62,42 @@ function extractPngTextChunks(buf) {
   }
 
   return chunks;
+}
+
+function extractPngMetadataObjects(buf) {
+  if (!buf || !Buffer.isBuffer(buf) || buf.length < 8) return {};
+  if (buf.toString('hex', 0, 8) !== '89504e470d0a1a0a') return {};
+
+  const metadata = {};
+  let offset = 8;
+
+  while (offset + 12 <= buf.length) {
+    const chunkLength = buf.readUInt32BE(offset);
+    const chunkType = buf.toString('ascii', offset + 4, offset + 8);
+    const totalChunkSize = 12 + chunkLength;
+
+    if (offset + totalChunkSize > buf.length) break;
+
+    if (chunkType === 'tEXt') {
+      const dataBuf = buf.subarray(offset + 8, offset + 8 + chunkLength);
+      let keywordEnd = 0;
+      while (keywordEnd < dataBuf.length && dataBuf[keywordEnd] !== 0) keywordEnd++;
+      const keyword = dataBuf.toString('ascii', 0, keywordEnd);
+      if (['prompt', 'workflow', 'parameters', 'Comment', 'Software', 'toxicus_optimized'].includes(keyword)) {
+        const textVal = dataBuf.toString('utf8', keywordEnd + 1);
+        try {
+          metadata[keyword] = JSON.parse(textVal);
+        } catch {
+          metadata[keyword] = textVal;
+        }
+      }
+    }
+
+    if (chunkType === 'IEND') break;
+    offset += totalChunkSize;
+  }
+
+  return metadata;
 }
 
 function injectPngTextChunks(pngBuf, chunks) {
@@ -113,11 +179,13 @@ async function compressImage(data) {
   }
 
   let extractedPngChunks = [];
+  let extractedMetadataObj = {};
   const shouldPreserveComfy = settings.preserveComfyMetadata !== false;
-  if (originalExt === '.png' && shouldPreserveComfy) {
+  if (originalExt === '.png') {
     try {
       const srcBuf = fs.readFileSync(srcPath);
       extractedPngChunks = extractPngTextChunks(srcBuf);
+      extractedMetadataObj = extractPngMetadataObjects(srcBuf);
     } catch (err) {}
   }
 
@@ -129,6 +197,36 @@ async function compressImage(data) {
     else if (originalExt === '.webp') targetFormat = 'webp';
     else if (originalExt === '.avif') targetFormat = 'avif';
     else targetFormat = null;
+  }
+
+  const isLossy = (override?.compressionType || settings.compressionType) === 'lossy';
+  const qualityVal = override?.quality || settings.quality || 80;
+
+  // Skip if already optimized by Toxicus Pixel
+  const skipOptimized = settings.skipAlreadyOptimized !== false;
+  if (skipOptimized && extractedMetadataObj.toxicus_optimized) {
+    try {
+      const stamp = typeof extractedMetadataObj.toxicus_optimized === 'object'
+        ? extractedMetadataObj.toxicus_optimized
+        : JSON.parse(extractedMetadataObj.toxicus_optimized);
+
+      const targetCheck = targetFormat || 'png';
+      if (stamp.format === targetCheck && Number(stamp.quality) <= Number(qualityVal)) {
+        return {
+          name: relativeName,
+          outName: relativeName,
+          success: true,
+          skipped: true,
+          reason: `Ya optimizado previamente (${stamp.quality}%)`,
+          originalSize: originalStat.size,
+          compressedSize: originalStat.size,
+          savedBytes: 0,
+          outputPath: srcPath,
+          backupPath: null,
+          dimensions: { width: null, height: null }
+        };
+      }
+    } catch (e) {}
   }
 
   const targetExt = targetFormat ? `.${targetFormat === 'jpeg' ? 'jpg' : targetFormat}` : originalExt;
@@ -194,13 +292,10 @@ async function compressImage(data) {
     }
   }
 
-  const isLossy = (override?.compressionType || settings.compressionType) === 'lossy';
-  const qualityVal = override?.quality || settings.quality || 80;
-
   if (targetFormat === 'jpeg') {
     pipeline = pipeline.jpeg({ quality: isLossy ? qualityVal : 100, mozjpeg: true, progressive: true, force: true });
   } else if (targetFormat === 'png') {
-    const usePalette = isLossy && extractedPngChunks.length === 0;
+    const usePalette = isLossy;
     pipeline = pipeline.png({ quality: isLossy ? qualityVal : 100, palette: usePalette, compressionLevel: 9, force: true });
   } else if (targetFormat === 'webp') {
     pipeline = pipeline.webp({ quality: isLossy ? qualityVal : 100, lossless: !isLossy, force: true });
@@ -210,8 +305,25 @@ async function compressImage(data) {
 
   let outputBuf = await pipeline.toBuffer();
 
-  if (targetExt === '.png' && extractedPngChunks.length > 0) {
-    outputBuf = injectPngTextChunks(outputBuf, extractedPngChunks);
+  if (targetExt === '.png') {
+    const stampJson = JSON.stringify({
+      quality: qualityVal,
+      format: targetFormat || 'png',
+      type: isLossy ? 'lossy' : 'lossless',
+      timestamp: Date.now()
+    });
+    const stampChunk = makePngTextChunk('toxicus_optimized', stampJson);
+    const existingWithoutStamp = extractedPngChunks.filter(c => {
+      const type = c.toString('ascii', 4, 8);
+      if (type !== 'tEXt') return true;
+      const data = c.subarray(8, c.length - 4);
+      return !data.toString('latin1').startsWith('toxicus_optimized\0');
+    });
+    const chunksToInject = shouldPreserveComfy
+      ? [...existingWithoutStamp, stampChunk]
+      : [stampChunk];
+
+    outputBuf = injectPngTextChunks(outputBuf, chunksToInject);
   }
 
   const tempName = `${parsed.name}.tmp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -220,16 +332,45 @@ async function compressImage(data) {
 
   await fs.promises.writeFile(tempPath, outputBuf);
 
+async function safeWindowsRename(src, dest, maxRetries = 5, delayMs = 150) {
+  const destDir = path.dirname(dest);
+  if (!fs.existsSync(destDir)) {
+    fs.mkdirSync(destDir, { recursive: true });
+  }
+
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      if (fs.existsSync(dest) && src !== dest) {
+        await fs.promises.unlink(dest).catch(() => {});
+      }
+      await fs.promises.rename(src, dest);
+      return true;
+    } catch (err) {
+      if ((err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES') && attempt < maxRetries) {
+        await new Promise(r => setTimeout(r, delayMs * attempt));
+        continue;
+      }
+      try {
+        await fs.promises.copyFile(src, dest);
+        await new Promise(r => setTimeout(r, 100));
+        await fs.promises.unlink(src).catch(() => {});
+        return true;
+      } catch (copyErr) {
+        if (attempt === maxRetries) throw err;
+        await new Promise(r => setTimeout(r, delayMs * attempt));
+      }
+    }
+  }
+  return false;
+}
+
   if (settings.saveLocation === 'overwrite') {
     if (destPath !== srcPath && fs.existsSync(srcPath)) {
-      await fs.promises.unlink(srcPath);
+      await fs.promises.unlink(srcPath).catch(() => {});
     }
-    await fs.promises.rename(tempPath, destPath);
+    await safeWindowsRename(tempPath, destPath);
   } else {
-    if (fs.existsSync(destPath)) {
-      await fs.promises.unlink(destPath);
-    }
-    await fs.promises.rename(tempPath, destPath);
+    await safeWindowsRename(tempPath, destPath);
   }
 
   const compressedStat = await fs.promises.stat(destPath);

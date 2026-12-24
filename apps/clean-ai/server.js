@@ -135,6 +135,137 @@ app.post('/api/watermark/preview', async (req, res) => {
   }
 });
 
+// Single Clean & Preview for Frontend Comparator
+app.post('/api/watermark/clean-single', async (req, res) => {
+  const { imagePath, removeText = true, removeSignatures = true, keywords = 'gumzzz', padding = 0 } = req.body;
+  if (!imagePath || !fs.existsSync(imagePath)) {
+    return res.status(400).json({ error: 'Valid imagePath required' });
+  }
+
+  await ensureWatermarkDaemon();
+
+  const previewDir = path.join(__dirname, '../../.preview_cache');
+  if (!fs.existsSync(previewDir)) fs.mkdirSync(previewDir, { recursive: true });
+
+  const ext = path.extname(imagePath);
+  const previewOut = path.join(previewDir, `preview_${Date.now()}_${Math.random().toString(36).substring(2, 7)}${ext}`);
+
+  try {
+    const daemonRes = await fetch(DAEMON_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_path: imagePath,
+        output_path: previewOut,
+        settings: {
+          removeText,
+          removeSignatures,
+          keywords,
+          padding: Number(padding) || 0
+        }
+      }),
+      signal: AbortSignal.timeout(20000)
+    });
+
+    const result = await daemonRes.json();
+    if (!daemonRes.ok || !result.ok) {
+      return res.status(500).json({ error: result.error || 'Daemon inpaint error' });
+    }
+
+    res.json({
+      success: true,
+      cleanedPreview: `/api/view-image?path=${encodeURIComponent(previewOut)}`,
+      originalPreview: `/api/view-image?path=${encodeURIComponent(imagePath)}`,
+      totalDetected: result.detected || 0,
+      bboxes: result.bboxes || [],
+      previewPath: previewOut.replace(/\\/g, '/'),
+      originalPath: imagePath.replace(/\\/g, '/')
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Batch Clean Endpoint
+app.post('/api/watermark/clean-batch', async (req, res) => {
+  const { directory, files, removeText = true, removeSignatures = true, keywords = 'gumzzz', padding = 0, format = 'original', subfolderName = 'Limpias_Sin_Marcas' } = req.body;
+  if (!directory || !files || !Array.isArray(files) || files.length === 0) {
+    return res.status(400).json({ error: 'directory and files array required' });
+  }
+
+  await ensureWatermarkDaemon();
+
+  const outDir = path.join(directory, subfolderName);
+  if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+
+  const results = [];
+  for (let i = 0; i < files.length; i++) {
+    const filename = files[i];
+    const sourcePath = path.join(directory, filename);
+    let targetFilename = filename;
+    if (format && format !== 'original') {
+      const base = path.parse(filename).name;
+      targetFilename = `${base}.${format}`;
+    }
+    const targetPath = path.join(outDir, targetFilename);
+
+    try {
+      const daemonRes = await fetch(DAEMON_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image_path: sourcePath,
+          output_path: targetPath,
+          settings: {
+            removeText,
+            removeSignatures,
+            keywords,
+            padding: Number(padding) || 0,
+            format
+          }
+        }),
+        signal: AbortSignal.timeout(30000)
+      });
+
+      const dResult = await daemonRes.json();
+      results.push({
+        filename,
+        targetFilename,
+        ok: dResult.ok,
+        detected: dResult.detected || 0,
+        outputPath: targetPath.replace(/\\/g, '/')
+      });
+    } catch (err) {
+      results.push({
+        filename,
+        ok: false,
+        error: err.message
+      });
+    }
+  }
+
+  const processedCount = results.filter(r => r.ok).length;
+  if (processedCount > 0) {
+    addHistoryRecord({
+      appName: 'Toxicus Clean AI',
+      type: 'watermark_cleaner',
+      directory: outDir.replace(/\\/g, '/'),
+      cleanedCount: processedCount,
+      operations: results.filter(r => r.ok).map(r => ({
+        source: path.join(directory, r.filename).replace(/\\/g, '/'),
+        target: r.outputPath
+      }))
+    });
+  }
+
+  res.json({
+    success: true,
+    processedCount,
+    total: files.length,
+    results
+  });
+});
+
 // Real-time Batch Clean SSE
 app.get('/api/watermark/clean-stream', async (req, res) => {
   const { directory, filesJson, settingsJson } = req.query;

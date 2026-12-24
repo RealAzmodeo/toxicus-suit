@@ -33,6 +33,18 @@
 ### 5. Ajustes Individuales por Imagen (ImageOverrideModal)
 - Permite modificar calidad, formato, dimensiones o recorte de una imagen en particular sin alterar el perfil global del lote.
 
+### 6. Seccionador de Imagenes en Partes Iguales (ImageSlicerModal)
+- Division matematica de imagenes tanto vertical (columnas) como horizontalmente (filas).
+- Previsualizacion grafica en tiempo real con cuadricula sobrepuesta y renderizado en lienzo interactivo.
+- Gestion flexible de nombres: nombre general comun (prefijo base) y nombres particulares opcionales por pieza.
+- Guardado individual o masivo en disco con resolucion completa a traves del motor Sharp y soporte de formatos PNG, WebP y JPEG.
+
+### 7. Seccionador por Lote (Batch Slicer) (BatchSlicerModal)
+- Procesamiento en paralelo de multiples imagenes seleccionadas aplicando la misma regla de cuadricula en un solo clic.
+- Regla de nomenclatura inteligente por lote: conserva el nombre original de cada archivo como prefijo ([archivo]_01.png, [archivo]_02.png) o permite un prefijo comun.
+- Selector de imagen de muestra para validar visualmente los cortes antes de procesar el lote completo.
+- Exportacion directa de todas las piezas a la subcarpeta /slices/ con registro en el historial reversible.
+
 ---
 
 ## Como Iniciar

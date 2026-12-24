@@ -160,7 +160,9 @@ def create_mask_from_bboxes(size, bboxes, padding=0):
 
 def inpaint_core(image_path, output_path, remove_text=True, remove_signatures=True, text_keywords="gumzzz", padding=0, format_out=None):
     start_t = time.time()
-    img = Image.open(image_path).convert('RGB')
+    orig_img = Image.open(image_path)
+    img_info = dict(orig_img.info) if hasattr(orig_img, 'info') else {}
+    img = orig_img.convert('RGB')
     width, height = img.size
 
     bboxes = detect_universal_watermark(image_path, target_keywords=text_keywords, remove_text=remove_text, remove_signatures=remove_signatures)
@@ -168,13 +170,54 @@ def inpaint_core(image_path, output_path, remove_text=True, remove_signatures=Tr
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     target_format = format_out.lower() if format_out and format_out != 'original' else os.path.splitext(output_path)[1].lower().replace('.', '')
 
+    # Prepare PNG metadata if any exists
+    pnginfo = None
+    if target_format == 'png' and img_info:
+        try:
+            from PIL.PngImagePlugin import PngInfo
+            pnginfo = PngInfo()
+            for k, v in img_info.items():
+                if isinstance(v, str):
+                    pnginfo.add_text(k, v)
+                elif isinstance(v, bytes):
+                    pnginfo.add_text(k, v.decode('utf-8', errors='ignore'))
+        except Exception:
+            pnginfo = None
+
+    # Preserve or export companion .workflow.json
+    base_src, _ = os.path.splitext(image_path)
+    base_out, _ = os.path.splitext(output_path)
+    src_json = f"{base_src}.workflow.json"
+    if os.path.exists(src_json):
+        try:
+            import shutil
+            shutil.copyfile(src_json, f"{base_out}.workflow.json")
+        except Exception:
+            pass
+    elif ('workflow' in img_info or 'prompt' in img_info) and target_format != 'png':
+        try:
+            prompt_val = img_info.get('prompt')
+            workflow_val = img_info.get('workflow')
+            wf_data = {
+                "source_image": os.path.basename(image_path),
+                "target_image": os.path.basename(output_path),
+                "exported_by": "Toxicus Clean AI",
+                "prompt": json.loads(prompt_val) if isinstance(prompt_val, str) and prompt_val.strip().startswith('{') else prompt_val,
+                "workflow": json.loads(workflow_val) if isinstance(workflow_val, str) and workflow_val.strip().startswith('{') else workflow_val
+            }
+            with open(f"{base_out}.workflow.json", 'w', encoding='utf-8') as f:
+                json.dump(wf_data, f, indent=2)
+        except Exception:
+            pass
+
     if not bboxes:
         if target_format in ('jpg', 'jpeg'):
             img.save(output_path, 'JPEG', quality=95)
         elif target_format == 'webp':
             img.save(output_path, 'WEBP', quality=95, lossless=True)
         else:
-            img.save(output_path, 'PNG')
+            save_kw = {'pnginfo': pnginfo} if pnginfo is not None else {}
+            img.save(output_path, 'PNG', **save_kw)
         return {
             "ok": True,
             "detected": 0,
@@ -191,7 +234,8 @@ def inpaint_core(image_path, output_path, remove_text=True, remove_signatures=Tr
     elif target_format == 'webp':
         cleaned_img.convert('RGB').save(output_path, 'WEBP', quality=95, lossless=True)
     else:
-        cleaned_img.save(output_path, 'PNG')
+        save_kw = {'pnginfo': pnginfo} if pnginfo is not None else {}
+        cleaned_img.save(output_path, 'PNG', **save_kw)
 
     return {
         "ok": True,

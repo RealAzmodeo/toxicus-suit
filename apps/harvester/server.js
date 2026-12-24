@@ -104,10 +104,27 @@ app.get('/api/web-harvest/proxy-image', async (req, res) => {
   if (!imgUrl) return res.status(400).send('URL is required');
 
   try {
+    const isInstagram = imgUrl.includes('cdninstagram.com') || imgUrl.includes('fbcdn.net');
+    let reqReferer = 'https://www.instagram.com/';
+    try {
+      if (imgUrl.includes('behance.net')) {
+        reqReferer = 'https://www.behance.net/';
+      } else if (imgUrl.includes('artstation.com')) {
+        reqReferer = 'https://www.artstation.com/';
+      } else if (imgUrl.includes('pinimg.com')) {
+        reqReferer = 'https://www.pinterest.com/';
+      } else if (imgUrl.includes('twimg.com')) {
+        reqReferer = 'https://twitter.com/';
+      } else if (!isInstagram && imgUrl.startsWith('http')) {
+        reqReferer = new URL(imgUrl).origin + '/';
+      }
+    } catch (e) {}
+
     const response = await fetch(imgUrl, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Referer': imgUrl
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Referer': reqReferer,
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
       }
     });
     if (!response.ok) return res.status(response.status).send('Failed to fetch image');

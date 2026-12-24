@@ -6,6 +6,7 @@ import os from 'os';
 import { Worker } from 'worker_threads';
 import { fileURLToPath } from 'url';
 import { exec } from 'child_process';
+import sharp from 'sharp';
 import { scanDirectorySafe } from '../../packages/toxicus-core/fsUtils.js';
 import { addHistoryRecord, getHistory, undoHistoryRecord } from '../../packages/toxicus-core/historyManager.js';
 
@@ -127,6 +128,252 @@ app.post('/api/compress', async (req, res) => {
     }
 
     res.json({ success: true, results });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Slice Image (Vertical and/or Horizontal Slices with Sharp)
+app.post('/api/slice', async (req, res) => {
+  const { filePath, columns = 1, rows = 1, baseName, particularNames = {}, outputDirectory, format, targetIndex } = req.body;
+  if (!filePath) return res.status(400).json({ error: 'filePath is required' });
+
+  const resolvedFilePath = path.resolve(filePath);
+  if (!fs.existsSync(resolvedFilePath)) {
+    return res.status(404).json({ error: 'Source image not found' });
+  }
+
+  try {
+    const meta = await sharp(resolvedFilePath).metadata();
+    const imgWidth = meta.width;
+    const imgHeight = meta.height;
+
+    const cols = Math.max(1, parseInt(columns) || 1);
+    const numRows = Math.max(1, parseInt(rows) || 1);
+    const sliceWidth = imgWidth / cols;
+    const sliceHeight = imgHeight / numRows;
+
+    const parsedPath = path.parse(resolvedFilePath);
+    const destDir = outputDirectory 
+      ? path.resolve(outputDirectory) 
+      : path.join(parsedPath.dir, 'slices');
+
+    if (!fs.existsSync(destDir)) {
+      fs.mkdirSync(destDir, { recursive: true });
+    }
+
+    const defaultBase = (baseName && baseName.trim()) 
+      ? baseName.trim().replace(/[\\/:*?"<>|]/g, '_') 
+      : parsedPath.name;
+
+    const results = [];
+    const operations = [];
+    let index = 1;
+
+    for (let r = 0; r < numRows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const isTarget = targetIndex ? parseInt(targetIndex) === index : true;
+        
+        if (isTarget) {
+          const left = Math.round(c * sliceWidth);
+          const top = Math.round(r * sliceHeight);
+          const width = Math.min(Math.round(sliceWidth), imgWidth - left);
+          const height = Math.min(Math.round(sliceHeight), imgHeight - top);
+
+          const custom = particularNames && particularNames[index];
+          let pieceName = '';
+          if (custom && custom.trim().length > 0) {
+            const sanitizedCustom = custom.trim().replace(/[\\/:*?"<>|]/g, '_');
+            pieceName = `${defaultBase}_${sanitizedCustom}`;
+          } else {
+            const pad = String(index).padStart(2, '0');
+            pieceName = `${defaultBase}_${pad}`;
+          }
+
+          let ext = parsedPath.ext || '.png';
+          if (format === 'png') ext = '.png';
+          else if (format === 'webp') ext = '.webp';
+          else if (format === 'jpeg' || format === 'jpg') ext = '.jpg';
+
+          const outFileName = `${pieceName}${ext}`;
+          const destPath = path.join(destDir, outFileName);
+
+          let pipeline = sharp(resolvedFilePath).extract({ left, top, width, height });
+          if (ext === '.png') {
+            pipeline = pipeline.png();
+          } else if (ext === '.webp') {
+            pipeline = pipeline.webp({ quality: 95 });
+          } else if (ext === '.jpg' || ext === '.jpeg') {
+            pipeline = pipeline.jpeg({ quality: 95 });
+          }
+
+          await pipeline.toFile(destPath);
+
+          const resRecord = {
+            index,
+            row: r + 1,
+            column: c + 1,
+            fileName: outFileName,
+            filePath: destPath,
+            width,
+            height,
+            size: fs.statSync(destPath).size,
+            success: true
+          };
+
+          results.push(resRecord);
+          operations.push({
+            originalPath: resolvedFilePath,
+            compressedPath: destPath,
+            originalName: parsedPath.base,
+            compressedName: outFileName
+          });
+        }
+
+        index++;
+      }
+    }
+
+    if (operations.length > 0) {
+      addHistoryRecord({
+        appName: 'Toxicus Pixel',
+        type: 'slice',
+        directory: destDir.replace(/\\/g, '/'),
+        operations,
+        settings: { columns: cols, rows: numRows, baseName: defaultBase }
+      });
+    }
+
+    res.json({
+      success: true,
+      count: results.length,
+      outputDir: destDir,
+      slices: results
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Slice Batch Images (Process multiple images with grid in batch)
+app.post('/api/slice-batch', async (req, res) => {
+  const { directory, files, columns = 1, rows = 1, namingMode = 'original', customPrefix = '', format, outputDirectory } = req.body;
+  if (!files || !Array.isArray(files) || files.length === 0) {
+    return res.status(400).json({ error: 'files array is required and must not be empty' });
+  }
+
+  const resolvedBaseDir = directory ? path.resolve(directory) : process.cwd();
+  const destDir = outputDirectory 
+    ? path.resolve(outputDirectory) 
+    : path.join(resolvedBaseDir, 'slices');
+
+  if (!fs.existsSync(destDir)) {
+    fs.mkdirSync(destDir, { recursive: true });
+  }
+
+  const cols = Math.max(1, parseInt(columns) || 1);
+  const numRows = Math.max(1, parseInt(rows) || 1);
+
+  const allSlices = [];
+  const operations = [];
+  const fileSummaries = [];
+
+  try {
+    for (const fileItem of files) {
+      const srcPath = path.isAbsolute(fileItem) ? fileItem : path.join(resolvedBaseDir, fileItem);
+      if (!fs.existsSync(srcPath)) continue;
+
+      const parsedPath = path.parse(srcPath);
+      const meta = await sharp(srcPath).metadata();
+      const imgWidth = meta.width;
+      const imgHeight = meta.height;
+
+      const sliceWidth = imgWidth / cols;
+      const sliceHeight = imgHeight / numRows;
+
+      let fileBase = parsedPath.name;
+      if (namingMode === 'custom' && customPrefix && customPrefix.trim().length > 0) {
+        const sanitized = customPrefix.trim().replace(/[\\/:*?"<>|]/g, '_');
+        fileBase = `${sanitized}_${parsedPath.name}`;
+      }
+
+      let ext = parsedPath.ext || '.png';
+      if (format === 'png') ext = '.png';
+      else if (format === 'webp') ext = '.webp';
+      else if (format === 'jpeg' || format === 'jpg') ext = '.jpg';
+
+      let index = 1;
+      const fileSlices = [];
+
+      for (let r = 0; r < numRows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const left = Math.round(c * sliceWidth);
+          const top = Math.round(r * sliceHeight);
+          const width = Math.min(Math.round(sliceWidth), imgWidth - left);
+          const height = Math.min(Math.round(sliceHeight), imgHeight - top);
+
+          const pad = String(index).padStart(2, '0');
+          const outFileName = `${fileBase}_${pad}${ext}`;
+          const destPath = path.join(destDir, outFileName);
+
+          let pipeline = sharp(srcPath).extract({ left, top, width, height });
+          if (ext === '.png') pipeline = pipeline.png();
+          else if (ext === '.webp') pipeline = pipeline.webp({ quality: 95 });
+          else if (ext === '.jpg' || ext === '.jpeg') pipeline = pipeline.jpeg({ quality: 95 });
+
+          await pipeline.toFile(destPath);
+
+          const sliceRecord = {
+            sourceFile: parsedPath.base,
+            index,
+            row: r + 1,
+            column: c + 1,
+            fileName: outFileName,
+            filePath: destPath,
+            width,
+            height,
+            size: fs.statSync(destPath).size
+          };
+
+          fileSlices.push(sliceRecord);
+          allSlices.push(sliceRecord);
+          operations.push({
+            originalPath: srcPath,
+            compressedPath: destPath,
+            originalName: parsedPath.base,
+            compressedName: outFileName
+          });
+
+          index++;
+        }
+      }
+
+      fileSummaries.push({
+        sourceFile: parsedPath.base,
+        slicesCreated: fileSlices.length,
+        width: imgWidth,
+        height: imgHeight
+      });
+    }
+
+    if (operations.length > 0) {
+      addHistoryRecord({
+        appName: 'Toxicus Pixel',
+        type: 'slice-batch',
+        directory: destDir.replace(/\\/g, '/'),
+        operations,
+        settings: { columns: cols, rows: numRows, namingMode, totalFiles: files.length, totalSlices: allSlices.length }
+      });
+    }
+
+    res.json({
+      success: true,
+      processedFiles: fileSummaries.length,
+      totalSlices: allSlices.length,
+      outputDir: destDir,
+      fileSummaries,
+      slices: allSlices
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

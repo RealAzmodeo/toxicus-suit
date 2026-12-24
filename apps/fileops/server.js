@@ -15,6 +15,79 @@ const PORT = 3011; // Backend port for FileOps
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
+// Helper: Extract ComfyUI / SD AI checkpoint model
+function extractComfyModelFromImage(filePath, extLower) {
+  try {
+    // 1. Check for companion .workflow.json
+    const companionJson = filePath.replace(/\.[^.]+$/, '.workflow.json');
+    if (fs.existsSync(companionJson)) {
+      try {
+        const jsonContent = JSON.parse(fs.readFileSync(companionJson, 'utf8'));
+        const prompt = jsonContent.prompt || jsonContent;
+        for (const k of Object.keys(prompt)) {
+          const n = prompt[k];
+          if (n?.inputs?.ckpt_name) return path.parse(n.inputs.ckpt_name).name;
+          if (n?.inputs?.model_name) return path.parse(n.inputs.model_name).name;
+          if (n?.inputs?.unet_name) return path.parse(n.inputs.unet_name).name;
+        }
+      } catch (e) {}
+    }
+
+    // 2. If PNG, parse tEXt chunks
+    if (extLower === '.png') {
+      const fd = fs.openSync(filePath, 'r');
+      const header = Buffer.alloc(8);
+      fs.readSync(fd, header, 0, 8, 0);
+      if (header.toString('hex') !== '89504e470d0a1a0a') {
+        fs.closeSync(fd);
+        return null;
+      }
+
+      const stat = fs.fstatSync(fd);
+      const maxRead = Math.min(stat.size, 1024 * 1024);
+      const chunkBuf = Buffer.alloc(maxRead);
+      fs.readSync(fd, chunkBuf, 0, maxRead, 0);
+      fs.closeSync(fd);
+
+      let pos = 8;
+      while (pos + 12 <= maxRead) {
+        const len = chunkBuf.readUInt32BE(pos);
+        const type = chunkBuf.toString('ascii', pos + 4, pos + 8);
+        if (pos + 12 + len > maxRead) break;
+
+        if (type === 'tEXt') {
+          const data = chunkBuf.subarray(pos + 8, pos + 8 + len);
+          let nullIdx = 0;
+          while (nullIdx < data.length && data[nullIdx] !== 0) nullIdx++;
+          const keyword = data.toString('ascii', 0, nullIdx);
+          const val = data.toString('utf8', nullIdx + 1);
+
+          if (keyword === 'prompt') {
+            try {
+              const parsed = JSON.parse(val);
+              for (const k of Object.keys(parsed)) {
+                const n = parsed[k];
+                if (n?.inputs?.ckpt_name) return path.parse(n.inputs.ckpt_name).name;
+                if (n?.inputs?.model_name) return path.parse(n.inputs.model_name).name;
+                if (n?.inputs?.unet_name) return path.parse(n.inputs.unet_name).name;
+              }
+            } catch (e) {}
+          }
+
+          if (keyword === 'parameters') {
+            const match = val.match(/Model:\s*([^,\n]+)/);
+            if (match && match[1]) return match[1].trim();
+          }
+        }
+
+        if (type === 'IEND') break;
+        pos += 12 + len;
+      }
+    }
+  } catch (err) {}
+  return null;
+}
+
 // Helper: Extract rich metadata
 async function extractMetadata(filePath, ext) {
   const metadata = {
@@ -28,7 +101,7 @@ async function extractMetadata(filePath, ext) {
 
   const extLower = ext.toLowerCase();
 
-  // EXIF
+  // EXIF & AI Checkpoint
   if (CATEGORIES.Images.includes(extLower)) {
     try {
       const exif = await exifr.parse(filePath);
@@ -37,6 +110,9 @@ async function extractMetadata(filePath, ext) {
         if (exif.Model) metadata.cameraModel = exif.Model.trim();
       }
     } catch (e) {}
+
+    const aiModel = extractComfyModelFromImage(filePath, extLower);
+    if (aiModel) metadata.comfyModel = aiModel;
   }
 
   // Audio

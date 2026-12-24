@@ -139,15 +139,35 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
 
   // Extract clean account handle helper
   const getHandleFromUrl = (rawUrl) => {
-    const igMatch = rawUrl.match(/instagram\.com\/([a-zA-Z0-9_.-]+)/i);
+    let clean = (rawUrl || '').trim();
+    if (clean.startsWith('@')) return clean.replace(/^@+/, '');
+
+    const igMatch = clean.match(/instagram\.com\/([a-zA-Z0-9_.-]+)/i);
     if (igMatch && !['p', 'reel', 'tv', 'stories', 'explore', 'accounts'].includes(igMatch[1])) {
       return igMatch[1];
     }
+
+    const behanceMatch = clean.match(/behance\.net\/gallery\/(\d+)(?:\/([a-zA-Z0-9_-]+))?/i);
+    if (behanceMatch) {
+      return `behance_${behanceMatch[2] || behanceMatch[1]}`;
+    }
+
+    const behanceUserMatch = clean.match(/behance\.net\/([a-zA-Z0-9_.-]+)/i);
+    if (behanceUserMatch && !['search', 'galleries', 'live', 'joblist'].includes(behanceUserMatch[1])) {
+      return `behance_${behanceUserMatch[1]}`;
+    }
+
+    const artstationMatch = clean.match(/artstation\.com\/(?:artwork\/)?([a-zA-Z0-9_.-]+)/i);
+    if (artstationMatch) {
+      return `artstation_${artstationMatch[1]}`;
+    }
+
     try {
-      const u = new URL(rawUrl);
+      if (!/^https?:\/\//i.test(clean)) clean = 'https://' + clean;
+      const u = new URL(clean);
       return u.hostname.replace(/^www\./, '').replace(/\.[a-z]+$/i, '');
     } catch (e) {
-      return 'web_site';
+      return clean.replace(/[^a-zA-Z0-9_.-]/g, '_');
     }
   };
 
@@ -159,22 +179,31 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
     const lines = urlInput
       .split(/[\n, ]+/)
       .map(l => l.trim())
-      .filter(l => l.length > 5);
+      .filter(l => l.length >= 2);
 
     if (lines.length === 0) {
-      if (showToast) showToast('Ingresa una URL válida.', 'error');
+      if (showToast) showToast('Ingresa una URL o usuario válido.', 'error');
       return;
     }
 
     const newSections = lines.map((u, i) => {
       let finalUrl = u;
-      if (!/^https?:\/\//i.test(finalUrl)) finalUrl = 'https://' + finalUrl;
-      const handle = getHandleFromUrl(finalUrl);
+      let handle = getHandleFromUrl(u);
+
+      if (finalUrl.startsWith('@') || (!finalUrl.includes('.') && !finalUrl.includes('/'))) {
+        finalUrl = `https://www.instagram.com/${handle}/`;
+      } else if (!/^https?:\/\//i.test(finalUrl)) {
+        if (finalUrl.startsWith('instagram.com') || finalUrl.startsWith('behance.net') || finalUrl.startsWith('artstation.com')) {
+          finalUrl = 'https://www.' + finalUrl;
+        } else {
+          finalUrl = 'https://' + finalUrl;
+        }
+      }
 
       return {
-        id: `acc_${Date.now()}_${i}_${Math.random().toString(36).substr(2, 4)}`,
+        id: `acc_${Date.now()}_${i}_${Math.random().toString(36).substr(2, 6)}`,
         url: finalUrl,
-        handle,
+        handle: handle || getHandleFromUrl(finalUrl),
         status: 'pending', // 'pending' | 'scanning' | 'completed' | 'error'
         images: [],
         totalCount: 0,
@@ -200,8 +229,8 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
     const processNextInQueue = async () => {
       if (isProcessingRef.current) return;
 
-      const nextItemIndex = queue.findIndex(item => item.status === 'pending');
-      if (nextItemIndex === -1) {
+      const nextItem = queue.find(item => item.status === 'pending');
+      if (!nextItem) {
         setIsQueueProcessing(false);
         return;
       }
@@ -210,10 +239,10 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
       setIsQueueProcessing(true);
       setCurrentScanningProgress(15);
 
-      const targetItem = queue[nextItemIndex];
-      // Mark as scanning
-      setQueue(prev => prev.map((q, idx) => idx === nextItemIndex ? { ...q, status: 'scanning', error: null } : q));
-      addLog(`[${nextItemIndex + 1}/${queue.length}] Iniciando cosecha de @${targetItem.handle}...`, 'info');
+      const targetItem = nextItem;
+      // Mark as scanning strictly by item ID
+      setQueue(prev => prev.map(q => q.id === targetItem.id ? { ...q, status: 'scanning', error: null } : q));
+      addLog(`Iniciando cosecha de @${targetItem.handle}...`, 'info');
 
       try {
         setCurrentScanningProgress(40);
@@ -238,8 +267,8 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
           const imagesDiscovered = data.images || [];
           const handle = data.accountHandle || targetItem.handle;
 
-          // Update item to completed and attach images
-          setQueue(prev => prev.map((q, idx) => idx === nextItemIndex ? {
+          // Update item to completed strictly by ID and attach images
+          setQueue(prev => prev.map(q => q.id === targetItem.id ? {
             ...q,
             handle,
             status: 'completed',
@@ -247,14 +276,14 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
             totalCount: imagesDiscovered.length
           } : q));
 
-          // Auto pre-select discovered images
+          // Auto pre-select discovered images with globally unique IDs
           setSelectedIds(prev => {
             const next = new Set(prev);
             imagesDiscovered.forEach(img => next.add(img.id));
             return next;
           });
 
-          addLog(`[${nextItemIndex + 1}/${queue.length}] ¡@${handle} finalizado con éxito! (${imagesDiscovered.length} ilustraciones cargadas al Dashboard).`, 'success');
+          addLog(`¡@${handle} finalizado con éxito! (${imagesDiscovered.length} ilustraciones cargadas al Dashboard).`, 'success');
           if (showToast) {
             showToast(`¡@${handle}: ${imagesDiscovered.length} ilustraciones cargadas al Dashboard!`, 'info');
           }
@@ -262,12 +291,12 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
           throw new Error(data.error || 'Error al escanear la página web.');
         }
       } catch (err) {
-        setQueue(prev => prev.map((q, idx) => idx === nextItemIndex ? {
+        setQueue(prev => prev.map(q => q.id === targetItem.id ? {
           ...q,
           status: 'error',
           error: err.message
         } : q));
-        addLog(`[${nextItemIndex + 1}/${queue.length}] Error en @${targetItem.handle}: ${err.message}`, 'error');
+        addLog(`Error en @${targetItem.handle}: ${err.message}`, 'error');
         if (showToast) showToast(`Error en @${targetItem.handle}: ${err.message}`, 'error');
       } finally {
         setCurrentScanningProgress(100);
@@ -522,11 +551,11 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
                 type="button"
                 onClick={handleOpenLoginModal}
                 disabled={isOpeningBrowser}
-                title="Abre la ventana de inicio de sesión de Instagram para ingresar con tu cuenta"
+                title="Abre la ventana interactiva del navegador para iniciar sesión en cualquier plataforma"
                 className="px-4 py-2 rounded-xl bg-[var(--node-accent)] text-[var(--node-accent-contrast)] font-bold text-xs flex items-center gap-2 transition hover:opacity-90 active:scale-95 shadow-md disabled:opacity-50 cursor-pointer"
               >
                 <Key className="w-3.5 h-3.5" />
-                <span>{isOpeningBrowser ? 'Abriendo login...' : 'Conectar Instagram'}</span>
+                <span>{isOpeningBrowser ? 'Abriendo login...' : 'Conectar Cuentas'}</span>
               </button>
             )}
           </div>
@@ -538,7 +567,7 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
             <div className="relative flex-1">
               <Globe className="absolute left-3.5 top-3.5 w-4 h-4 text-[#787D6B]" />
               <textarea
-                placeholder="Pega 1 o varias URLs de Instagram o webs (separadas por salto de línea o espacio)...&#10;https://instagram.com/thesketchgoblin&#10;https://instagram.com/danhipp&#10;https://instagram.com/chrisjonessuperartist"
+                placeholder="Pega 1 o varias URLs de Behance, Instagram, ArtStation o webs (separadas por salto de línea)...&#10;https://www.behance.net/gallery/118663901/Cyberpunk-2077&#10;https://instagram.com/thesketchgoblin&#10;https://www.artstation.com/artwork/..."
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 rows={2}
@@ -1091,6 +1120,7 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
                                     src={`/api/web-harvest/proxy-image?url=${encodeURIComponent(img.url)}`}
                                     alt={img.alt || img.filename}
                                     loading="lazy"
+                                    referrerPolicy="no-referrer"
                                     onError={(e) => { e.target.src = img.url; }}
                                     className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
                                   />
@@ -1278,7 +1308,7 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
           </div>
           <h3 className="text-sm font-bold text-[#FAF6ED]">Dashboard Listo para Cosechar</h3>
           <p className="text-xs text-[#787D6B] font-mono max-w-md mx-auto">
-            Pega una o varias URLs de Instagram arriba para cargar sus publicaciones en sub-secciones independientes y revisarlas antes de guardar.
+            Pega una o varias URLs de Behance, Instagram o webs arriba para cargar sus publicaciones y proyectos en sub-secciones independientes y revisarlas antes de guardar.
           </p>
         </div>
       )}
@@ -1326,6 +1356,7 @@ export default function WebHarvester({ defaultFolderPath, onScanFolderRequested,
               <img
                 src={`/api/web-harvest/proxy-image?url=${encodeURIComponent(lightboxImg.url)}`}
                 alt={lightboxImg.alt || lightboxImg.filename}
+                referrerPolicy="no-referrer"
                 onError={(e) => { e.target.src = lightboxImg.url; }}
                 className="max-h-full max-w-full object-contain rounded-lg shadow-xl"
               />

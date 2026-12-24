@@ -126,30 +126,94 @@ export async function openBrowserSession(targetUrl = 'https://www.instagram.com/
 }
 
 /**
- * Clean unique media key from Instagram CDN url
+ * Universal media key generator across platforms (Instagram, Behance, ArtStation, Pinterest, Twitter)
  */
-export function getInstagramMediaKey(url) {
+export function getUniversalMediaKey(url) {
   if (!url) return '';
   try {
     const clean = url.split('?')[0];
+
+    // Behance: Extract unique asset hash from project_modules or projects path
+    if (clean.includes('behance.net')) {
+      const bMatch = clean.match(/\/project_modules\/[^\/]+\/([a-zA-Z0-9_-]+)(?:\.[a-zA-Z0-9]+)?/i) ||
+                    clean.match(/\/projects\/[^\/]+\/([a-zA-Z0-9_-]+)/i);
+      if (bMatch) return `behance_${bMatch[1].toLowerCase()}`;
+    }
+
+    // ArtStation: Extract asset filename
+    if (clean.includes('artstation.com')) {
+      const aMatch = clean.match(/\/([a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|gif))/i);
+      if (aMatch) return `artstation_${aMatch[1].toLowerCase()}`;
+    }
+
+    // Pinterest: Extract pin asset filename
+    if (clean.includes('pinimg.com')) {
+      const pMatch = clean.match(/\/([a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|gif))/i);
+      if (pMatch) return `pinterest_${pMatch[1].toLowerCase()}`;
+    }
+
+    // Instagram: Unique CDN media hash
     const match = clean.match(/\/([0-9]+_[0-9]+_[0-9]+_[a-z0-9_]+\.(jpg|jpeg|png|webp|avif))/i) || 
                   clean.match(/\/([^\/?#]+\.(jpg|jpeg|png|webp|avif))/i);
-    if (match) return match[1];
+    if (match) return match[1].toLowerCase();
+
     return clean;
   } catch (e) {
     return url;
   }
 }
 
+// Backward-compatible alias
+export const getInstagramMediaKey = getUniversalMediaKey;
+
 /**
- * Upgrade Instagram thumbnail URL to full-resolution uncropped version
+ * Universal high-resolution upgrader for thumbnails across platforms
  */
 export function upgradeThumbnailToFullRes(url) {
   if (!url) return '';
   let clean = url;
-  clean = clean.replace(/\/s\d+x\d+\//g, '/');
-  clean = clean.replace(/\/c\d+\.\d+\.\d+\.\d+\//g, '/');
-  clean = clean.replace(/\/p\d+x\d+\//g, '/');
+
+  // Instagram: Remove path resizing and crop tokens
+  if (clean.includes('cdninstagram.com') || clean.includes('fbcdn.net')) {
+    clean = clean.replace(/\/s\d+x\d+\//g, '/');
+    clean = clean.replace(/\/c\d+\.\d+\.\d+\.\d+[a-z]?\//g, '/');
+    clean = clean.replace(/\/p\d+x\d+\//g, '/');
+    clean = clean.replace(/\/sh\d+\.\d+\//g, '/');
+    clean = clean.replace(/\/e\d+\//g, '/');
+    return clean;
+  }
+
+  // Behance: Upgrade display/thumbnail module sizes to Full Size (fs) or max_3840
+  if (clean.includes('mir-s3-cdn-cf.behance.net/project_modules/')) {
+    if (clean.includes('_webp')) {
+      clean = clean.replace(/\/project_modules\/(disp|max_632|max_1200|1400|1400_opt_1)_webp\//, '/project_modules/fs_webp/');
+    } else {
+      clean = clean.replace(/\/project_modules\/(disp|max_632|max_1200|1400|1400_opt_1)\//, '/project_modules/fs/');
+    }
+    return clean;
+  }
+
+  // Pinterest: Upgrade from preview thumbnails to original resolution
+  if (clean.includes('i.pinimg.com/')) {
+    clean = clean.replace(/\/(?:236x|474x|736x)\//, '/originals/');
+    return clean;
+  }
+
+  // ArtStation: Upgrade to large/4k
+  if (clean.includes('cdna.artstation.com/')) {
+    clean = clean.replace(/\/(?:small|medium|micro)\//, '/large/');
+    return clean;
+  }
+
+  // Twitter/X: Request highest original quality
+  if (clean.includes('pbs.twimg.com/media/')) {
+    clean = clean.replace(/name=(?:small|medium|thumb|900x900)/i, 'name=orig');
+    if (!clean.includes('name=')) {
+      clean += (clean.includes('?') ? '&' : '?') + 'name=orig';
+    }
+    return clean;
+  }
+
   return clean;
 }
 
@@ -265,7 +329,7 @@ async function extractSinglePostMedia(page) {
   await grabCurrentSlideMedia();
 
   let clicks = 0;
-  while (clicks < 20) {
+  while (clicks < 25) {
     const nextBtn = await page.$(
       'button[aria-label="Next"], button[aria-label="Siguiente"], button[aria-label="Next photo"], button._af3w, div[role="button"][aria-label="Next"], div[role="button"][aria-label="Siguiente"], .slick-next, .swiper-button-next'
     );
@@ -283,7 +347,7 @@ async function extractSinglePostMedia(page) {
 }
 
 /**
- * Universal Scraper with Continuous Instagram GraphQL & Feed Stream (350+ Posts & Carousels in 3026px/1440p/2K)
+ * Universal Scraper with Anti-Bleeding Author Filter & Continuous Stream (350+ Posts & Carousels in 3026px/1440p/2K)
  */
 export async function harvestWebImages(options) {
   const {
@@ -336,11 +400,15 @@ export async function harvestWebImages(options) {
   const documentsList = [];
   const mediaList = [];
   let pageArticle = {};
+  let reachedEndOfTargetProfile = false;
 
   const addDiscoveredImage = (item) => {
     if (!item || !item.url) return;
-    let cleanUrl = upgradeThumbnailToFullRes(item.url.trim());
+    let cleanUrl = (item.url || '').trim();
     if (cleanUrl.length < 5 || cleanUrl.startsWith('javascript:') || cleanUrl.startsWith('data:image/gif;base64,R0lG')) return;
+
+    // Upgrade thumbnail to uncropped full resolution
+    cleanUrl = upgradeThumbnailToFullRes(cleanUrl);
 
     const mediaKey = getInstagramMediaKey(cleanUrl);
     if (seenMediaKeys.has(mediaKey)) return;
@@ -355,11 +423,24 @@ export async function harvestWebImages(options) {
 
     const isInstagramPost = /\/p\/|\/reel\/|\/tv\//i.test(targetUrl);
     const isInstagramProfile = /instagram\.com\/[^/]+\/?/i.test(targetUrl) && !isInstagramPost;
+    const isBehanceProject = /behance\.net\/gallery\/\d+/i.test(targetUrl);
+    const isBehanceProfile = /behance\.net\/[a-zA-Z0-9_.-]+/i.test(targetUrl) && !isBehanceProject;
+    const isArtStation = /artstation\.com/i.test(targetUrl);
 
     let accountHandle = '';
     const igMatch = targetUrl.match(/instagram\.com\/([a-zA-Z0-9_.-]+)/i);
+    const behanceMatch = targetUrl.match(/behance\.net\/gallery\/(\d+)(?:\/([a-zA-Z0-9_-]+))?/i);
+    const behanceUserMatch = targetUrl.match(/behance\.net\/([a-zA-Z0-9_.-]+)/i);
+    const artstationMatch = targetUrl.match(/artstation\.com\/(?:artwork\/)?([a-zA-Z0-9_.-]+)/i);
+
     if (igMatch && !['p', 'reel', 'tv', 'stories', 'explore', 'accounts'].includes(igMatch[1])) {
       accountHandle = igMatch[1];
+    } else if (behanceMatch) {
+      accountHandle = `behance_${behanceMatch[2] || behanceMatch[1]}`;
+    } else if (behanceUserMatch && !['search', 'galleries', 'live', 'joblist'].includes(behanceUserMatch[1])) {
+      accountHandle = `behance_${behanceUserMatch[1]}`;
+    } else if (artstationMatch) {
+      accountHandle = `artstation_${artstationMatch[1]}`;
     } else {
       try {
         const u = new URL(targetUrl);
@@ -369,87 +450,132 @@ export async function harvestWebImages(options) {
       }
     }
 
+    const normalizedTargetHandle = accountHandle.toLowerCase();
+
     // -------------------------------------------------------------
-    // INSTAGRAM STREAM INTERCEPTOR (Extracts 1440p/3026px from GraphQL/Feed)
+    // INSTAGRAM STREAM INTERCEPTOR (With Strict Anti-Bleeding Author Filter)
     // -------------------------------------------------------------
     if (isInstagramProfile || isInstagramPost) {
       page.on('response', async (res) => {
         const u = res.url();
-        if (u.includes('/graphql/query') || u.includes('/api/v1/feed') || u.includes('web_profile_info')) {
+        // Skip explore, reels tray, chaining (suggested accounts), stories feeds
+        if (u.includes('/feed/reels_tray/') || u.includes('/feed/chaining/') || u.includes('/explore/') || u.includes('/feed/timeline/')) {
+          return;
+        }
+
+        if (u.includes('/graphql/query') || u.includes('/api/v1/feed') || u.includes('web_profile_info') || u.includes('/api/v1/clips/user/')) {
           try {
             const json = await res.json();
 
-            const extractNodes = (obj) => {
-              if (!obj || typeof obj !== 'object') return;
+            // Helper to parse individual genuine post node
+            const parsePostNode = (node) => {
+              if (!node || typeof node !== 'object') return;
 
-              // Single post display_url
-              if (obj.display_url) {
-                addDiscoveredImage({
-                  url: obj.display_url,
-                  width: obj.dimensions ? obj.dimensions.width : 1440,
-                  height: obj.dimensions ? obj.dimensions.height : 1440,
-                  alt: obj.accessibility_caption || obj.edge_media_to_caption?.edges?.[0]?.node?.text || '',
-                  isPostMedia: true
-                });
+              // Check if suggested or ad
+              if (node.is_suggested === true || node.__typename === 'XDTSuggestedPosts' || node.__typename === 'XDTSuggestedUsers') {
+                reachedEndOfTargetProfile = true;
+                return;
               }
 
-              // Image version candidates
-              if (obj.image_versions2?.candidates?.[0]?.url) {
-                const cand = obj.image_versions2.candidates[0];
-                addDiscoveredImage({
-                  url: cand.url,
-                  width: cand.width || 1440,
-                  height: cand.height || 1440,
-                  alt: obj.caption?.text || '',
-                  isPostMedia: true
-                });
+              // Verify author strictly when crawling a profile
+              if (isInstagramProfile && normalizedTargetHandle) {
+                const nodeAuthor = (
+                  node.owner?.username || 
+                  node.user?.username || 
+                  node.owner?.id || 
+                  ''
+                ).toString().toLowerCase();
+
+                if (nodeAuthor && nodeAuthor !== normalizedTargetHandle) {
+                  // This is a suggested post from a different user! Stop bleeding.
+                  reachedEndOfTargetProfile = true;
+                  return;
+                }
               }
 
-              // Carousel multi-slides
-              if (obj.carousel_media && Array.isArray(obj.carousel_media)) {
-                obj.carousel_media.forEach((slide, sIdx) => {
-                  if (slide.image_versions2?.candidates?.[0]?.url) {
-                    const c = slide.image_versions2.candidates[0];
+              const caption = node.caption?.text || node.edge_media_to_caption?.edges?.[0]?.node?.text || node.accessibility_caption || '';
+
+              // 1. Carousel with sidecar children (GraphQL)
+              if (node.edge_sidecar_to_children?.edges && Array.isArray(node.edge_sidecar_to_children.edges) && node.edge_sidecar_to_children.edges.length > 0) {
+                node.edge_sidecar_to_children.edges.forEach((edge, sIdx) => {
+                  const slideNode = edge.node;
+                  if (!slideNode) return;
+                  const slideUrl = slideNode.display_url || slideNode.image_versions2?.candidates?.[0]?.url;
+                  if (slideUrl) {
                     addDiscoveredImage({
-                      url: c.url,
-                      width: c.width || 1440,
-                      height: c.height || 1440,
-                      alt: slide.accessibility_caption || obj.caption?.text || `Slide ${sIdx + 1}`,
-                      isPostMedia: true
-                    });
-                  } else if (slide.display_url) {
-                    addDiscoveredImage({
-                      url: slide.display_url,
-                      width: slide.dimensions?.width || 1440,
-                      height: slide.dimensions?.height || 1440,
-                      alt: slide.accessibility_caption || `Slide ${sIdx + 1}`,
+                      url: slideUrl,
+                      width: slideNode.dimensions?.width || slideNode.image_versions2?.candidates?.[0]?.width || 1440,
+                      height: slideNode.dimensions?.height || slideNode.image_versions2?.candidates?.[0]?.height || 1440,
+                      alt: slideNode.accessibility_caption || caption || `Slide ${sIdx + 1}`,
                       isPostMedia: true
                     });
                   }
                 });
+                return;
               }
 
-              // Sidecar children (GraphQL)
-              if (obj.edge_sidecar_to_children?.edges && Array.isArray(obj.edge_sidecar_to_children.edges)) {
-                obj.edge_sidecar_to_children.edges.forEach((edge, sIdx) => {
-                  if (edge.node?.display_url) {
+              // 2. Carousel with carousel_media (API v1)
+              if (node.carousel_media && Array.isArray(node.carousel_media) && node.carousel_media.length > 0) {
+                node.carousel_media.forEach((slide, sIdx) => {
+                  const cand = slide.image_versions2?.candidates?.[0];
+                  const slideUrl = cand?.url || slide.display_url;
+                  if (slideUrl) {
                     addDiscoveredImage({
-                      url: edge.node.display_url,
-                      width: edge.node.dimensions?.width || 1440,
-                      height: edge.node.dimensions?.height || 1440,
-                      alt: edge.node.accessibility_caption || `Slide ${sIdx + 1}`,
+                      url: slideUrl,
+                      width: cand?.width || slide.dimensions?.width || 1440,
+                      height: cand?.height || slide.dimensions?.height || 1440,
+                      alt: slide.accessibility_caption || caption || `Slide ${sIdx + 1}`,
                       isPostMedia: true
                     });
                   }
                 });
+                return;
               }
 
-              for (const k of Object.keys(obj)) {
-                if (typeof obj[k] === 'object') extractNodes(obj[k]);
+              // 3. Single Image / Video Cover
+              const cand = node.image_versions2?.candidates?.[0];
+              const singleUrl = node.display_url || cand?.url;
+              if (singleUrl) {
+                addDiscoveredImage({
+                  url: singleUrl,
+                  width: cand?.width || node.dimensions?.width || 1440,
+                  height: cand?.height || node.dimensions?.height || 1440,
+                  alt: caption,
+                  isPostMedia: true
+                });
               }
             };
 
-            extractNodes(json);
+            // Inspect known structures
+            // A. web_profile_info
+            if (json.data?.user?.edge_owner_to_timeline_media?.edges) {
+              json.data.user.edge_owner_to_timeline_media.edges.forEach(edge => parsePostNode(edge.node));
+            }
+            // B. User timeline GraphQL connection
+            if (json.data?.xdt_api__v1__feed__user_timeline_graphql_connection?.edges) {
+              json.data.xdt_api__v1__feed__user_timeline_graphql_connection.edges.forEach(edge => parsePostNode(edge.node));
+            }
+            // C. Feed user items (API v1)
+            if (json.items && Array.isArray(json.items)) {
+              json.items.forEach(item => parsePostNode(item));
+            }
+            // D. Generic nodes search if top-level wasn't matched
+            const traverseUnknown = (obj, depth = 0) => {
+              if (!obj || typeof obj !== 'object' || depth > 8) return;
+              if (obj.edge_owner_to_timeline_media?.edges) {
+                obj.edge_owner_to_timeline_media.edges.forEach(edge => parsePostNode(edge.node));
+                return;
+              }
+              if (obj.xdt_api__v1__feed__user_timeline_graphql_connection?.edges) {
+                obj.xdt_api__v1__feed__user_timeline_graphql_connection.edges.forEach(edge => parsePostNode(edge.node));
+                return;
+              }
+              for (const k of Object.keys(obj)) {
+                if (typeof obj[k] === 'object') traverseUnknown(obj[k], depth + 1);
+              }
+            };
+
+            traverseUnknown(json);
           } catch (e) {}
         }
       });
@@ -480,19 +606,52 @@ export async function harvestWebImages(options) {
     // CASE 2: INSTAGRAM PROFILE (STREAM-BASED HARVESTING: 350+ POSTS & CAROUSELS)
     // -------------------------------------------------------------
     else if (isInstagramProfile && deepCrawlPosts) {
-      const targetLimit = maxPostsToCrawl === 0 ? 500 : maxPostsToCrawl;
-      console.log(`[Toxicus Harvester] Starting High-Speed Stream Crawl on ${targetUrl}... Target: ${maxPostsToCrawl === 0 ? 'ALL (350+)' : maxPostsToCrawl} posts`);
+      const targetLimit = maxPostsToCrawl === 0 ? 3000 : maxPostsToCrawl;
+      console.log(`[Toxicus Harvester] Starting Anti-Bleeding Stream Crawl on @${accountHandle}... Target: ${maxPostsToCrawl === 0 ? 'ALL (350+)' : maxPostsToCrawl} posts`);
       
       // Wait for grid to render initial posts
       await page.waitForSelector('a[href*="/p/"], a[href*="/reel/"], article, main', { timeout: 15000 }).catch(() => {});
       await new Promise(r => setTimeout(r, 1200));
 
-      // Extract initial DOM images from first page view
-      const initialGridImgs = await page.evaluate(() => {
-        const results = [];
-        document.querySelectorAll('article img, main img, div._aagv img, img[style*="object-fit"]').forEach(img => {
-          const src = img.currentSrc || img.src;
-          if (src && !src.includes('150x150') && !src.includes('profile_pic') && !src.includes('s206x206')) {
+      // Extract initial DOM images strictly from profile grid (ignoring suggested posts)
+      const extractDOMGridImages = async () => {
+        return await page.evaluate(() => {
+          const results = [];
+          let reachedSuggested = false;
+
+          // Detect exact suggested posts divider in DOM
+          const suggestedHeader = Array.from(document.querySelectorAll('h2, div[role="heading"], h3, div')).find(el => {
+            const t = (el.innerText || '').trim().toLowerCase();
+            return t === 'publicaciones sugeridas' || 
+                   t === 'suggested posts' || 
+                   t === 'publicaciones recomendadas' || 
+                   t.startsWith('publicaciones sugeridas') ||
+                   t.startsWith('suggested posts') ||
+                   t.startsWith('más publicaciones de') ||
+                   t.startsWith('more posts from');
+          });
+
+          if (suggestedHeader) {
+            reachedSuggested = true;
+          }
+
+          // Select post anchors strictly inside main profile grid
+          const postAnchors = Array.from(document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"], article a[href*="/p/"], article a[href*="/reel/"]'));
+          
+          postAnchors.forEach(a => {
+            // If suggested divider exists and this post appears after it, skip it
+            if (suggestedHeader) {
+              const pos = suggestedHeader.compareDocumentPosition(a);
+              if (pos & Node.DOCUMENT_POSITION_FOLLOWING) {
+                return;
+              }
+            }
+
+            const img = a.querySelector('img') || a.parentElement?.querySelector('img');
+            if (!img) return;
+            const src = img.currentSrc || img.src;
+            if (!src || src.includes('150x150') || src.includes('profile_pic') || src.includes('s206x206') || src.includes('s150x150')) return;
+
             const srcset = img.srcset || img.getAttribute('srcset');
             let bestUrl = src;
             let bestW = img.naturalWidth || 1440;
@@ -519,19 +678,21 @@ export async function harvestWebImages(options) {
               height: bestH,
               isPostMedia: true
             });
-          }
+          });
+
+          return { results, reachedSuggested };
         });
-        return results;
-      });
+      };
 
-      initialGridImgs.forEach(item => addDiscoveredImage(item));
+      const initialDOM = await extractDOMGridImages();
+      (initialDOM.results || []).forEach(item => addDiscoveredImage(item));
 
-      // Continuous stream scrolling to trigger all GraphQL feed batches
+      // Continuous stream scrolling with boundary check and resilient network wait
       let scrollIterations = 0;
       let consecutiveNoNew = 0;
-      const maxScrolls = Math.max(25, Math.ceil(targetLimit / 6) + 10);
+      const maxScrolls = maxPostsToCrawl === 0 ? 250 : Math.max(25, Math.ceil(targetLimit / 6) + 15);
 
-      while (scrollIterations < maxScrolls && consecutiveNoNew < 10 && allDiscoveredImages.length < targetLimit) {
+      while (scrollIterations < maxScrolls && consecutiveNoNew < 8 && allDiscoveredImages.length < targetLimit) {
         const prevCount = allDiscoveredImages.length;
 
         // Dismiss cookie/login dialogs if any
@@ -539,17 +700,32 @@ export async function harvestWebImages(options) {
           document.querySelectorAll('div[role="dialog"] button, svg[aria-label="Cerrar"], svg[aria-label="Close"], button._a9--').forEach(b => {
             try { b.click(); } catch (e) {}
           });
-          window.scrollTo(0, document.body.scrollHeight || document.documentElement.scrollHeight);
+          window.scrollBy(0, window.innerHeight * 1.8);
         });
 
-        await page.mouse.wheel({ deltaY: 2500 }).catch(() => {});
+        await page.mouse.wheel({ deltaY: 2000 }).catch(() => {});
         await new Promise(r => setTimeout(r, 1100));
+
+        // Re-read DOM and check for suggested boundary
+        const domScan = await extractDOMGridImages();
+        (domScan.results || []).forEach(item => addDiscoveredImage(item));
+
+        if (reachedEndOfTargetProfile || domScan.reachedSuggested) {
+          console.log(`[Toxicus Harvester] Reached boundary of @${accountHandle}. Stopping crawl cleanly to prevent bleeding.`);
+          break;
+        }
 
         if (allDiscoveredImages.length === prevCount) {
           consecutiveNoNew++;
-          if (consecutiveNoNew >= 3) {
+          if (consecutiveNoNew === 2 || consecutiveNoNew === 4) {
+            // Re-trigger viewport and lazy loader
             await page.keyboard.press('PageDown').catch(() => {});
+            await page.evaluate(() => window.scrollBy(0, -300));
+            await new Promise(r => setTimeout(r, 300));
+            await page.evaluate(() => window.scrollBy(0, 1500));
+          } else if (consecutiveNoNew === 5) {
             await page.keyboard.press('End').catch(() => {});
+            await new Promise(r => setTimeout(r, 800));
           }
         } else {
           consecutiveNoNew = 0;
@@ -558,7 +734,144 @@ export async function harvestWebImages(options) {
         scrollIterations++;
       }
 
-      console.log(`[Toxicus Harvester] Completed profile stream crawl! Total master illustrations captured: ${allDiscoveredImages.length}`);
+      // Allow final in-flight responses to settle
+      await new Promise(r => setTimeout(r, 1200));
+
+      console.log(`[Toxicus Harvester] Completed profile crawl for @${accountHandle}! Total unique master illustrations: ${allDiscoveredImages.length}`);
+    }
+
+    // -------------------------------------------------------------
+    // CASE 2.5: BEHANCE PROJECT & PROFILE EXTRACTOR (ULTRA HIGH-RESOLUTION 2K/4K)
+    // -------------------------------------------------------------
+    else if (isBehanceProject || isBehanceProfile) {
+      console.log(`[Toxicus Harvester] Starting Behance extraction on ${targetUrl}...`);
+
+      // Wait for project modules or profile grid to load
+      await page.waitForSelector('main, .Project-canvas, .project-module, [class*="Project"], .ProjectModules-module', { timeout: 15000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 1200));
+
+      // Extract Project Title, Author, and Description from metadata
+      const projectMeta = await page.evaluate(() => {
+        const titleEl = document.querySelector('h1, [class*="Project-title"], title');
+        const descEl = document.querySelector('meta[name="description"], meta[property="og:description"]');
+        const authorEl = document.querySelector('meta[name="author"], [class*="Project-owner"], [class*="UserInfo-name"]');
+        const ogImage = document.querySelector('meta[property="og:image"]')?.content || '';
+        return {
+          title: (titleEl?.innerText || document.title || 'Behance Project').replace(/\s*::\s*Behance.*$/i, '').trim(),
+          description: descEl?.content || '',
+          author: (authorEl?.innerText || authorEl?.content || '').trim(),
+          coverImage: ogImage
+        };
+      });
+
+      pageArticle = {
+        title: projectMeta.title,
+        description: projectMeta.description,
+        author: projectMeta.author,
+        coverImage: projectMeta.coverImage,
+        summary: projectMeta.description
+      };
+
+      // Progressive auto-scroll down to trigger Behance lazy-loaded project modules
+      console.log('[Toxicus Harvester] Auto-scrolling Behance project to load all visual blocks...');
+      await page.evaluate(async () => {
+        await new Promise((resolve) => {
+          let totalHeight = 0;
+          const distance = 800;
+          const timer = setInterval(() => {
+            const scrollHeight = document.body.scrollHeight;
+            window.scrollBy(0, distance);
+            totalHeight += distance;
+            if (totalHeight >= scrollHeight || totalHeight > 35000) {
+              clearInterval(timer);
+              resolve();
+            }
+          }, 100);
+        });
+      });
+      await new Promise(r => setTimeout(r, 1500));
+
+      // Deep extraction of all high-resolution module images
+      const extractedBehance = await page.evaluate((minW, minH) => {
+        const found = [];
+        const seen = new Set();
+
+        const pickBestBehanceUrl = (src, srcset) => {
+          if (srcset && srcset.includes('behance.net')) {
+            const candidates = srcset.split(',').map(seg => {
+              const parts = seg.trim().split(/\s+/);
+              const u = parts[0];
+              let score = 0;
+              if (parts[1]) {
+                if (parts[1].endsWith('x')) score = parseFloat(parts[1]) * 1400;
+                else if (parts[1].endsWith('w')) score = parseInt(parts[1], 10);
+              }
+              // Prioritize highest resolution Adobe CDN variants
+              if (u.includes('max_3840')) score += 6000;
+              else if (u.includes('2800')) score += 5000;
+              else if (u.includes('fs')) score += 4000;
+              else if (u.includes('1400')) score += 2000;
+              return { url: u, score };
+            }).filter(c => c.url && c.url.length > 5);
+
+            candidates.sort((a, b) => b.score - a.score);
+            if (candidates[0]) return candidates[0].url;
+          }
+
+          if (src && src.includes('behance.net')) {
+            let upgraded = src;
+            if (upgraded.includes('_webp')) {
+              upgraded = upgraded.replace(/\/project_modules\/(disp|max_632|max_1200|1400|1400_opt_1)_webp\//, '/project_modules/fs_webp/');
+            } else {
+              upgraded = upgraded.replace(/\/project_modules\/(disp|max_632|max_1200|1400|1400_opt_1)\//, '/project_modules/fs/');
+            }
+            return upgraded;
+          }
+
+          return src;
+        };
+
+        const elements = Array.from(document.querySelectorAll('img, picture source, [class*="Project-canvas-image"]'));
+
+        elements.forEach(el => {
+          const rawSrc = el.getAttribute('data-src') || el.src || el.getAttribute('src') || el.currentSrc || '';
+          const rawSrcset = el.getAttribute('srcset') || el.srcset || '';
+
+          if (!rawSrc.includes('behance.net') && !rawSrcset.includes('behance.net')) return;
+
+          // Skip small interface icons or tools
+          if (rawSrc.includes('/tools/') || rawSrc.includes('icon') || rawSrc.includes('profile_pic')) return;
+
+          const bestUrl = pickBestBehanceUrl(rawSrc, rawSrcset);
+          if (!bestUrl || seen.has(bestUrl)) return;
+          seen.add(bestUrl);
+
+          const w = el.naturalWidth || 1920;
+          const h = el.naturalHeight || 1080;
+          if (minW > 0 && w < minW) return;
+          if (minH > 0 && h < minH) return;
+
+          let format = 'JPG';
+          if (bestUrl.includes('.webp') || bestUrl.includes('_webp')) format = 'WEBP';
+          else if (bestUrl.includes('.png')) format = 'PNG';
+          else if (bestUrl.includes('.gif')) format = 'GIF';
+
+          found.push({
+            url: bestUrl,
+            width: w >= 1400 ? Math.max(w, 2560) : w,
+            height: h >= 600 ? Math.max(h, 1440) : h,
+            format,
+            alt: el.getAttribute('alt') || el.getAttribute('title') || 'Behance Artwork',
+            isPostMedia: true,
+            sourceType: 'behance-module'
+          });
+        });
+
+        return found;
+      }, minWidth, minHeight);
+
+      extractedBehance.forEach(img => addDiscoveredImage(img));
+      console.log(`[Toxicus Harvester] Behance high-resolution extraction finished: ${extractedBehance.length} images discovered.`);
     }
 
     // -------------------------------------------------------------
@@ -582,13 +895,25 @@ export async function harvestWebImages(options) {
           try { return new URL(u, window.location.href).href; } catch (e) { return null; }
         };
 
-        // 1. Picture element sources (WebP, AVIF, PNG, JPG)
+        // 1. Picture element sources (WebP, AVIF, PNG, JPG) with high-res srcset resolution
         document.querySelectorAll('picture').forEach((pic) => {
           pic.querySelectorAll('source[srcset]').forEach(s => {
             const srcset = s.getAttribute('srcset') || '';
             const type = (s.getAttribute('type') || '').toLowerCase();
-            const firstUrl = srcset.split(',')[0].trim().split(/\s+/)[0];
-            const resolved = cleanUrl(firstUrl);
+            
+            const srcsetEntries = srcset.split(',').map(entry => {
+              const [u, descriptor] = entry.trim().split(/\s+/);
+              let val = 0;
+              if (descriptor) {
+                if (descriptor.endsWith('w')) val = parseInt(descriptor, 10);
+                else if (descriptor.endsWith('x')) val = parseFloat(descriptor) * 1000;
+              }
+              return { url: u, val };
+            }).filter(e => e.url);
+            srcsetEntries.sort((a, b) => b.val - a.val);
+            const bestSrcsetUrl = (srcsetEntries[0] && srcsetEntries[0].url) || (srcset.split(',')[0].trim().split(/\s+/)[0]);
+            
+            const resolved = cleanUrl(bestSrcsetUrl);
             if (resolved && !imagesMap.has(resolved)) {
               let format = 'JPG';
               if (type.includes('webp') || resolved.includes('.webp')) format = 'WEBP';
@@ -689,8 +1014,10 @@ export async function harvestWebImages(options) {
       pageArticle = extractedData.article || {};
     }
 
-    // Classify and normalize final results
+    // Classify and normalize final results with Globally Unique IDs
     const results = [];
+    const safeHandle = (accountHandle || 'img').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const uniquePrefix = `${safeHandle}_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
     let idCounter = 1;
 
     for (const data of allDiscoveredImages) {
@@ -733,7 +1060,7 @@ export async function harvestWebImages(options) {
       } catch (e) {}
 
       results.push({
-        id: `img_${idCounter++}`,
+        id: `${uniquePrefix}_${idCounter++}`,
         accountHandle,
         url: data.url,
         filename,
@@ -807,10 +1134,27 @@ export async function downloadBatchImages(params) {
         fs.mkdirSync(destDir, { recursive: true });
       }
 
+      const isInstagram = item.url.includes('cdninstagram.com') || item.url.includes('fbcdn.net');
+      let reqReferer = 'https://www.instagram.com/';
+      try {
+        if (item.url.includes('behance.net')) {
+          reqReferer = 'https://www.behance.net/';
+        } else if (item.url.includes('artstation.com')) {
+          reqReferer = 'https://www.artstation.com/';
+        } else if (item.url.includes('pinimg.com')) {
+          reqReferer = 'https://www.pinterest.com/';
+        } else if (item.url.includes('twimg.com')) {
+          reqReferer = 'https://twitter.com/';
+        } else if (!isInstagram && item.url.startsWith('http')) {
+          reqReferer = new URL(item.url).origin + '/';
+        }
+      } catch (e) {}
+
       const response = await fetch(item.url, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Referer': item.url
+          'Referer': reqReferer,
+          'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
         }
       });
 

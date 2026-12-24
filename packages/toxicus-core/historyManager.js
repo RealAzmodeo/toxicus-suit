@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 
-export const HISTORY_FILE = 'C:\\Users\\Germán\\.gemini\\antigravity\\toxicus-suite-history.json';
-export const PRESETS_FILE = 'C:\\Users\\Germán\\.gemini\\antigravity\\toxicus-suite-presets.json';
+export const HISTORY_FILE = path.join(os.homedir(), '.gemini', 'antigravity', 'toxicus-suite-history.json');
+export const PRESETS_FILE = path.join(os.homedir(), '.gemini', 'antigravity', 'toxicus-suite-presets.json');
 
 export const readJsonFile = (filePath) => {
   try {
